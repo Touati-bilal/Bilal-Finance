@@ -1,0 +1,364 @@
+import { useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  Check,
+  DatabaseBackup,
+  Download,
+  Eye,
+  EyeOff,
+  FileJson,
+  KeyRound,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Settings2,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { useFinance } from '../context/FinanceContext'
+import type { AppData, BudgetItem } from '../types'
+import { isValidBackup, getMonthStats } from '../lib/finance'
+import { normalizeData } from '../lib/storage'
+import { GEMINI_MODELS } from '../lib/ai'
+import { mad, num, toNumber, uid } from '../lib/format'
+import { Card, CardHeader, ConfirmDialog, Field, Modal, PageHeader } from '../components/Primitives'
+
+export function SettingsPage() {
+  const {
+    data,
+    updateSettings,
+    renameCategory,
+    getApiKey,
+    setApiKey,
+    setAIStorage,
+    importData,
+    resetData,
+    notify,
+  } = useFinance()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [showKey, setShowKey] = useState(false)
+  const [keyInput, setKeyInput] = useState('')
+  const [newCategory, setNewCategory] = useState('')
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [deletingCategory, setDeletingCategory] = useState<string | null>(null)
+  const [pendingImport, setPendingImport] = useState<AppData | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [budgetForm, setBudgetForm] = useState(false)
+  const [budgetEdit, setBudgetEdit] = useState<BudgetItem | null>(null)
+  const [budgetName, setBudgetName] = useState('')
+  const [budgetPlanned, setBudgetPlanned] = useState('')
+  const [budgetCategory, setBudgetCategory] = useState('Subscriptions')
+
+  const hasKey = !!getApiKey()
+  const modelKnown = GEMINI_MODELS.some((m) => m.id === data.settings.geminiModel)
+
+  function exportAll() {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `bilal-finance-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    notify('Full backup downloaded')
+  }
+
+  async function readImport(file: File | undefined) {
+    if (!file) return
+    try {
+      const parsed: unknown = JSON.parse(await file.text())
+      if (!isValidBackup(parsed)) return notify('This file is not a valid Bilal Finance backup', 'error')
+      setPendingImport(normalizeData(parsed))
+    } catch {
+      notify('Could not read that JSON file', 'error')
+    }
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  function categoryUsage(name: string) {
+    return {
+      transactions: data.transactions.filter((t) => t.category === name).length,
+      budgets: data.settings.defaultBudgetItems.filter((i) => i.category === name).length +
+        data.months.reduce((s, m) => s + m.budgetItems.filter((i) => i.category === name).length, 0),
+    }
+  }
+
+  function openBudgetForm(item?: BudgetItem) {
+    setBudgetEdit(item ?? null)
+    setBudgetName(item?.name ?? '')
+    setBudgetPlanned(item ? String(item.planned) : '')
+    setBudgetCategory(item?.category ?? data.settings.categories[0] ?? 'Other')
+    setBudgetForm(true)
+  }
+
+  function saveDefaultBudget() {
+    const value = toNumber(budgetPlanned)
+    if (!budgetName.trim() || value < 0) return notify('Enter a name and valid amount', 'error')
+    const items = budgetEdit
+      ? data.settings.defaultBudgetItems.map((i) => (i.id === budgetEdit.id ? { ...i, name: budgetName.trim(), planned: value, category: budgetCategory } : i))
+      : [...data.settings.defaultBudgetItems, { id: uid('budget'), name: budgetName.trim(), planned: value, category: budgetCategory }]
+    updateSettings({ defaultBudgetItems: items })
+    notify('Default budget updated')
+    setBudgetForm(false)
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Preferences & data"
+        title="Settings"
+        description="Everything runs in this browser. Export a backup regularly — clearing browser data removes your records."
+      />
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="General" subtitle="Used as defaults for new months" icon={<Settings2 size={16} />} />
+          <div className="space-y-4 px-5 py-5">
+            <Field label="Monthly salary (MAD)" hint="Each month has its own editable income value.">
+              <input className="input" type="number" min="0" step="1" value={data.settings.monthlySalary} onChange={(e) => updateSettings({ monthlySalary: toNumber(e.target.value) })} />
+            </Field>
+            <Field label="Currency">
+              <input className="input cursor-not-allowed opacity-60" value="MAD — Moroccan Dirham" readOnly />
+            </Field>
+            <Field label="Default monthly savings goal (MAD)">
+              <input className="input" type="number" min="0" step="1" value={data.settings.defaultSavingsGoal} onChange={(e) => updateSettings({ defaultSavingsGoal: toNumber(e.target.value) })} />
+            </Field>
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs text-slate-400">
+              December 2026 baseline: salary {mad(2200)}, planned expenses {mad(768)}, savings target {mad(1000)}, expected personal money {mad(432)}.
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="AI configuration" subtitle="Gemini API key stays in this browser" icon={<KeyRound size={16} />} />
+          <div className="space-y-4 px-5 py-5">
+            <Field label="Gemini API key" hint="Get a key from Google AI Studio. It is never written to source code.">
+              <div className="relative">
+                <input
+                  className="input pr-20"
+                  type={showKey ? 'text' : 'password'}
+                  placeholder={hasKey && data.settings.aiKeyStorage === 'session' ? 'Key saved for this session' : 'Paste your API key'}
+                  value={keyInput || (hasKey && data.settings.aiKeyStorage === 'local' ? data.settings.aiApiKey : '')}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  autoComplete="off"
+                />
+                <button className="icon-btn absolute right-1 top-1/2 -translate-y-1/2" onClick={() => setShowKey((s) => !s)} aria-label="Show or hide key">
+                  {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" onClick={() => {
+                const value = keyInput.trim() || (data.settings.aiKeyStorage === 'local' ? data.settings.aiApiKey : '')
+                if (!value) return notify('Paste a key first', 'error')
+                setApiKey(value)
+                setKeyInput('')
+                notify('API key saved in this browser')
+              }}><Check size={15} /> Save key</button>
+              <button className="btn-danger" onClick={() => { setApiKey(''); setKeyInput(''); notify('API key removed', 'info') }} disabled={!hasKey}><Trash2 size={15} /> Remove key</button>
+            </div>
+            <div>
+              <label className="label">Where to store the key</label>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'local' as const, label: 'Local storage', hint: 'Survives closing the browser' },
+                  { id: 'session' as const, label: 'Session only', hint: 'Cleared when tab closes' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => {
+                      if (opt.id === data.settings.aiKeyStorage) return
+                      setAIStorage(opt.id)
+                      notify(`Key storage set to ${opt.label.toLowerCase()}`)
+                    }}
+                    className={`rounded-xl border p-3 text-left transition ${data.settings.aiKeyStorage === opt.id ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-white/10 bg-ink-900/60 hover:border-white/20'}`}
+                  >
+                    <p className="text-xs font-semibold text-slate-200">{opt.label}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">{opt.hint}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="label">Default model</label>
+              <select className="input" value={modelKnown ? data.settings.geminiModel : 'custom'} onChange={(e) => { if (e.target.value !== 'custom') updateSettings({ geminiModel: e.target.value }) }}>
+                {GEMINI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                <option value="custom">Custom model ID…</option>
+              </select>
+              {!modelKnown && <input className="input mt-2" value={data.settings.geminiModel} onChange={(e) => updateSettings({ geminiModel: e.target.value })} placeholder="gemini-3.6-flash" />}
+            </div>
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-xs leading-relaxed text-amber-200/80">
+              <AlertTriangle size={14} className="mb-1.5 inline" /> A frontend-only app cannot protect an API key from someone inspecting this browser. Use a restricted key. Financial data is sent to Google only when you click Analyze.
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="Default monthly budget" subtitle="Applied to new months; edit any month on the Budget page" icon={<DatabaseBackup size={16} />} action={<button className="btn-secondary" onClick={() => openBudgetForm()}><Plus size={14} /> Add</button>} />
+          <div className="px-5 py-4">
+            <div className="divide-y divide-white/[0.05] rounded-xl border border-white/[0.07]">
+              {data.settings.defaultBudgetItems.map((item) => (
+                <div key={item.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-200">{item.name}</p>
+                    <p className="text-[11px] text-slate-500">{item.category}</p>
+                  </div>
+                  <span className="text-xs font-semibold tabular-nums text-sky-300">{num(item.planned)} MAD</span>
+                  <button className="icon-btn h-8 w-8" onClick={() => openBudgetForm(item)} aria-label={`Edit ${item.name}`}><Pencil size={14} /></button>
+                  <button className="icon-btn h-8 w-8 hover:bg-red-500/10 hover:text-red-400" onClick={() => updateSettings({ defaultBudgetItems: data.settings.defaultBudgetItems.filter((i) => i.id !== item.id) })} aria-label={`Delete ${item.name}`}><Trash2 size={14} /></button>
+                </div>
+              ))}
+            </div>
+            <p className="hint">Total planned: {mad(data.settings.defaultBudgetItems.reduce((s, i) => s + i.planned, 0))}</p>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Expense categories" subtitle="Add, rename or remove categories" icon={<Settings2 size={16} />} />
+          <div className="px-5 py-4">
+            <div className="flex gap-2">
+              <input className="input" placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
+              <button className="btn-primary shrink-0" onClick={() => {
+                const name = newCategory.trim()
+                if (!name) return
+                if (data.settings.categories.includes(name)) return notify('That category already exists', 'error')
+                updateSettings({ categories: [...data.settings.categories, name] })
+                setNewCategory('')
+                notify('Category added')
+              }}><Plus size={15} /> Add</button>
+            </div>
+            <div className="mt-4 flex max-h-[280px] flex-wrap gap-2 overflow-y-auto">
+              {data.settings.categories.map((category) => {
+                const usage = categoryUsage(category)
+                return (
+                  <div key={category} className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] py-1 pl-3 pr-1 text-xs text-slate-300">
+                    <span>{category}</span>
+                    {(usage.transactions > 0 || usage.budgets > 0) && <span className="text-[10px] text-slate-600">{usage.transactions + usage.budgets}</span>}
+                    <button className="icon-btn h-6 w-6" onClick={() => { setRenaming(category); setRenameValue(category) }} aria-label={`Rename ${category}`}><Pencil size={12} /></button>
+                    <button className="icon-btn h-6 w-6 hover:bg-red-500/10 hover:text-red-400" onClick={() => setDeletingCategory(category)} aria-label={`Delete ${category}`}><Trash2 size={12} /></button>
+                  </div>
+                )
+              })}
+            </div>
+            <p className="hint">Renaming updates existing transactions and budgets automatically.</p>
+          </div>
+        </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="Backup & recovery" subtitle="Your data never leaves this device unless you export it" icon={<FileJson size={16} />} />
+          <div className="space-y-4 px-5 py-5">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              {[
+                { label: 'Transactions', value: data.transactions.length },
+                { label: 'Months', value: data.months.length },
+                { label: 'Debts / goals', value: data.debts.length + data.goals.length },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                  <p className="text-lg font-bold text-slate-100">{num(s.value)}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary" onClick={exportAll}><Download size={15} /> Export all data (JSON)</button>
+              <button className="btn-secondary" onClick={() => fileRef.current?.click()}><Upload size={15} /> Import backup</button>
+              <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => readImport(e.target.files?.[0])} />
+            </div>
+            <p className="hint">Importing replaces all current data. Export a backup first if you are unsure.</p>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Danger zone" subtitle="Irreversible actions" icon={<AlertTriangle size={16} />} />
+          <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-red-300">Reset all financial data</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">Deletes every transaction, debt, goal, note and report. Browser data cannot be recovered without a backup.</p>
+            </div>
+            <button className="btn-danger shrink-0 border border-red-500/30" onClick={() => setConfirmReset(true)}><RotateCcw size={15} /> Reset</button>
+          </div>
+          <div className="border-t border-white/[0.06] px-5 py-4 text-xs leading-relaxed text-slate-500">
+            <ShieldCheck size={14} className="mb-1.5 inline text-emerald-400" /> Private by design: no account, no server, no analytics. Data is stored with localStorage in this browser.
+            {' '}Current month remaining: <span className="font-semibold text-emerald-400">{mad(getMonthStats(data, data.months[0]?.key ?? '2026-12').remaining)}</span>.
+          </div>
+        </Card>
+      </div>
+
+      <Modal open={budgetForm} onClose={() => setBudgetForm(false)} title={budgetEdit ? 'Edit default budget item' : 'New default budget item'}>
+        <div className="space-y-4">
+          <Field label="Name"><input className="input" value={budgetName} onChange={(e) => setBudgetName(e.target.value)} /></Field>
+          <Field label="Planned amount (MAD)"><input className="input" type="number" min="0" value={budgetPlanned} onChange={(e) => setBudgetPlanned(e.target.value)} /></Field>
+          <Field label="Expense category">
+            <select className="input" value={budgetCategory} onChange={(e) => setBudgetCategory(e.target.value)}>
+              {data.settings.categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="btn-secondary" onClick={() => setBudgetForm(false)}>Cancel</button>
+          <button className="btn-primary" onClick={saveDefaultBudget}>Save</button>
+        </div>
+      </Modal>
+
+      <Modal open={!!renaming} onClose={() => setRenaming(null)} title="Rename category">
+        <Field label="New name"><input className="input" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} /></Field>
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="btn-secondary" onClick={() => setRenaming(null)}>Cancel</button>
+          <button className="btn-primary" onClick={() => {
+            const to = renameValue.trim()
+            if (!to || !renaming) return
+            if (data.settings.categories.includes(to) && to !== renaming) return notify('That category already exists', 'error')
+            renameCategory(renaming, to)
+            setRenaming(null)
+            notify('Category renamed everywhere')
+          }}>Rename</button>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!deletingCategory}
+        onClose={() => setDeletingCategory(null)}
+        onConfirm={() => {
+          if (!deletingCategory) return
+          const usage = categoryUsage(deletingCategory)
+          if (usage.transactions > 0 || usage.budgets > 0) {
+            notify('Category is in use — rename it instead', 'error')
+            return
+          }
+          updateSettings({ categories: data.settings.categories.filter((c) => c !== deletingCategory) })
+          notify('Category removed', 'info')
+        }}
+        title="Delete category?"
+        message={`“${deletingCategory ?? ''}” will be removed. Categories used by transactions or budgets cannot be deleted — rename them instead.`}
+      />
+      <ConfirmDialog
+        open={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        onConfirm={() => {
+          if (pendingImport) {
+            importData(pendingImport)
+            notify('Backup restored')
+          }
+        }}
+        title="Replace all data with this backup?"
+        message={`The backup contains ${pendingImport?.transactions.length ?? 0} transactions, ${pendingImport?.debts.length ?? 0} debts and ${pendingImport?.months.length ?? 0} months. Everything currently in this browser will be replaced.`}
+        confirmLabel="Restore backup"
+      />
+      <ConfirmDialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => { resetData(); notify('Financial data reset', 'info') }}
+        title="Reset all financial data?"
+        message="This permanently deletes every transaction, debt, savings goal, monthly note and AI report. This cannot be undone unless you have a JSON backup."
+        confirmLabel="Delete everything"
+        requireText="RESET"
+      />
+    </>
+  )
+}
