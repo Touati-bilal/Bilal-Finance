@@ -47,7 +47,7 @@ function ChartEmpty({ title = 'No data for this chart' }: { title?: string }) {
 
 function Frame({ children, height = 260 }: { children: ReactNode; height?: number }) {
   return (
-    <div className="px-2 pb-3 pt-4" style={{ height }}>
+    <div className="min-w-0 px-2 pb-3 pt-4" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer>
     </div>
   )

@@ -15,9 +15,15 @@
       radial-gradient(circle at 100% 0%, rgba(148, 163, 184, 0.05), transparent 38%);
     background-attachment: fixed;
     min-height: 100vh;
+    overflow-x: hidden;
   }
   * {
     @apply border-line;
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
   ::-webkit-scrollbar {
     width: 9px;

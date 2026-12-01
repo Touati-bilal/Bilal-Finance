@@ -13,7 +13,6 @@ import {
   Plus,
   ReceiptText,
   Settings,
-  Wallet,
   X,
   CheckCircle2,
   AlertCircle,
@@ -24,6 +23,7 @@ import { getMonthStats } from '../lib/finance'
 import { mad, num } from '../lib/format'
 import { monthLabel } from '../lib/date'
 import { MonthPicker } from './MonthPicker'
+import { BrandMark } from './BrandMark'
 import { TransactionForm } from './TransactionForm'
 import { Modal } from './Primitives'
 
@@ -48,13 +48,13 @@ function navClass(active: boolean) {
   }`
 }
 
-function Brand() {
+function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-ink-950 shadow-[0_6px_20px_-8px_rgba(16,185,129,.8)]">
-        <Wallet size={20} strokeWidth={2.4} />
+    <div className="flex items-center gap-2.5 sm:gap-3">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.07] bg-ink-850 shadow-[0_6px_20px_-8px_rgba(16,185,129,.55)]">
+        <BrandMark size={27} />
       </div>
-      <div className="leading-tight">
+      <div className={`leading-tight ${compact ? 'hidden sm:block' : ''}`}>
         <p className="text-[15px] font-bold tracking-tight text-slate-50">Bilal<span className="text-emerald-400">.</span></p>
         <p className="text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-500">Finance</p>
       </div>
@@ -132,8 +132,8 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className="lg:pl-[248px]">
         <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-ink-950/85 backdrop-blur-xl">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-7 lg:px-9">
-            <div className="lg:hidden"><Brand /></div>
-            <div className="flex flex-1 items-center justify-end gap-2 lg:justify-between">
+            <div className="min-w-0 lg:hidden"><Brand compact /></div>
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-2 lg:justify-between">
               <div className="hidden items-center gap-2 lg:flex">
                 <span className="text-xs text-slate-500">Tracking period</span>
               </div>

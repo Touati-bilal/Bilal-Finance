@@ -65,13 +65,13 @@ export function Budget() {
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <Card className="min-w-0 xl:col-span-2">
           <CardHeader
             title="Planned monthly expenses"
             subtitle={`Editable plan for ${monthLabel(selectedMonth)} — these are not actual transactions`}
             icon={<Sparkles size={16} />}
           />
-          <div className="table-wrap mx-4 mt-4">
+          <div className="table-wrap mx-4 mt-4 min-w-0 max-w-full">
             <table className="table">
               <thead><tr><th className="th">Item</th><th className="th">Category</th><th className="th text-right">Planned</th><th className="th text-right">Actions</th></tr></thead>
               <tbody className="divide-y divide-white/[0.05]">
@@ -97,7 +97,7 @@ export function Budget() {
           <p className="hint px-5 pb-5">Savings ({mad(stats.savingsGoal)}) is a separate target and is not included in planned expenses.</p>
         </Card>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader title="This month's settings" subtitle="Values used in all calculations" />
             <div className="space-y-4 px-5 py-5">
@@ -134,7 +134,7 @@ export function Budget() {
       </Card>
 
       <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? 'Edit budget item' : 'New budget item'}>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Field label="Item name"><input className="input" placeholder="e.g. Spotify" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Planned amount (MAD)"><input className="input" type="number" min="0" step="1" value={planned} onChange={(e) => setPlanned(e.target.value)} /></Field>
           <Field label="Maps to expense category" hint="Actual spending in this category is compared with the planned amount.">

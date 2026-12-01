@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Bilal Finance</title>
+  <defs>
+    <linearGradient id="bf-light" x1="15" y1="52" x2="46" y2="12" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#475569"/>
+      <stop offset="0.5" stop-color="#059669"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <path d="M15 52V12H29C39 12 44 17 44 22.5C44 28 39 32 29 32H15" stroke="url(#bf-light)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29 32C40 32 46 37 46 43.5C46 50 40 53 29 53H15" stroke="#047857" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="46" cy="22.5" r="4" fill="#059669"/>
+</svg>

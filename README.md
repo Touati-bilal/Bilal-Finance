@@ -1,5 +1,9 @@
 # Bilal Finance
 
+[![GitHub repository](https://img.shields.io/badge/GitHub-Touati--bilal%2FBilal--Finance-181717?logo=github)](https://github.com/Touati-bilal/Bilal-Finance)
+[![Live app on Vercel](https://img.shields.io/badge/Vercel-Live-000000?logo=vercel)](https://bilal-finance.vercel.app)
+[![Tests](https://img.shields.io/badge/tests-9%20passing-10b981)](https://github.com/Touati-bilal/Bilal-Finance/blob/main/src/lib/finance.test.ts)
+
 A private, local-only personal finance app for tracking every dirham from **December 2026** onward. Built with React + TypeScript + Vite + Tailwind CSS. No backend, no account, no database, no paid infrastructure — all records live in your browser's `localStorage`.
 
 ## Features
@@ -42,9 +46,23 @@ Run calculation tests:
 npm test
 ```
 
+## Install on your phone (PWA)
+
+Bilal Finance is an installable Progressive Web App, designed phone-first with a bottom navigation bar, large touch targets and an offline app shell.
+
+- **Android / Chrome**: open the deployed site, tap the browser menu, then **Install app** / **Add to Home screen**.
+- **iPhone / Safari**: open the site, tap **Share**, then **Add to Home Screen**.
+- The home-screen icon, splash screen and standalone window all use the Bilal Finance brand (`public/logo/`).
+- After the first online load, the app shell, icons, styles and scripts are cached by a service worker (`public/sw.js`). The app opens and works offline; all financial data is stored locally in `localStorage`.
+- Gemini AI analysis needs an internet connection. All other pages and records work offline.
+
+Brand assets: `public/logo/bilal-full-dark.svg`, `bilal-icon-dark.svg`, `bilal-icon-light.svg`, `bilal-app-icon.svg`, `bilal-maskable.svg`, plus `icon-192.png`, `icon-512.png`, maskable variants and `favicon.svg` in `public/`.
+
 ## Deploy
 
-- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. `vercel.json` is included.
+- **Live app**: https://bilal-finance.vercel.app
+- **Source**: https://github.com/Touati-bilal/Bilal-Finance
+- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. `vercel.json` is included. Production deploys are triggered from `main`.
 - **GitHub Pages** — the included `.github/workflows/deploy.yml` builds and publishes `dist` on every push to `main`. Enable Pages → **GitHub Actions** as the source. Routing uses hashes, so no server rewrite is needed.
 
 ## Privacy & backups
