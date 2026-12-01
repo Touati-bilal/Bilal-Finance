@@ -17,6 +17,8 @@ import {
   Upload,
 } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
+import { useAuth } from '../context/AuthContext'
+import { Cloud, CloudUpload, LogOut, RefreshCw } from 'lucide-react'
 import type { AppData, BudgetItem } from '../types'
 import { isValidBackup, getMonthStats } from '../lib/finance'
 import { normalizeData } from '../lib/storage'
@@ -35,7 +37,12 @@ export function SettingsPage() {
     importData,
     resetData,
     notify,
+    syncStatus,
+    migrateLocalToCloud,
+    refreshFromCloud,
   } = useFinance()
+  const { user, signOut, status } = useAuth()
+  const [migrating, setMigrating] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [showKey, setShowKey] = useState(false)
   const [keyInput, setKeyInput] = useState('')
@@ -109,8 +116,41 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="Preferences & data"
         title="Settings"
-        description="Everything runs in this browser. Export a backup regularly — clearing browser data removes your records."
+        description="Your data syncs securely across all your devices. Export a backup regularly for extra safety."
       />
+
+      <Card className="mb-4">
+        <CardHeader
+          title="Cloud sync"
+          subtitle={status === 'authenticated' ? `Signed in as ${user?.email ?? ''}` : 'Sign in to sync across devices'}
+          icon={<Cloud size={16} />}
+          action={
+            status === 'authenticated' ? (
+              <button className="btn-secondary" onClick={() => signOut()}><LogOut size={14} /> Sign out</button>
+            ) : undefined
+          }
+        />
+        <div className="space-y-3 px-5 py-5">
+          <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2.5">
+            <span className="text-sm text-slate-400">Status</span>
+            <span className={`text-sm font-medium ${syncStatus === 'error' ? 'text-red-400' : syncStatus === 'synced' ? 'text-emerald-400' : 'text-slate-300'}`}>
+              {syncStatus === 'synced' ? '✓ Synced' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'loading' ? 'Loading…' : syncStatus === 'error' ? 'Sync error' : 'Local only'}
+            </span>
+          </div>
+          {status === 'authenticated' && (
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-secondary" onClick={() => refreshFromCloud()}><RefreshCw size={14} /> Refresh from cloud</button>
+              <button className="btn-secondary" disabled={migrating} onClick={async () => {
+                setMigrating(true)
+                try { await migrateLocalToCloud() } finally { setMigrating(false) }
+              }}><CloudUpload size={14} /> {migrating ? 'Importing…' : 'Import local data to cloud'}</button>
+            </div>
+          )}
+          <p className="text-xs leading-relaxed text-slate-500">
+            Financial records are stored in Supabase and protected by Row Level Security. Your Gemini API key is never stored in the cloud.
+          </p>
+        </div>
+      </Card>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
@@ -284,7 +324,7 @@ export function SettingsPage() {
             <button className="btn-danger shrink-0 border border-red-500/30" onClick={() => setConfirmReset(true)}><RotateCcw size={15} /> Reset</button>
           </div>
           <div className="border-t border-white/[0.06] px-5 py-4 text-xs leading-relaxed text-slate-500">
-            <ShieldCheck size={14} className="mb-1.5 inline text-emerald-400" /> Private by design: no account, no server, no analytics. Data is stored with localStorage in this browser.
+            <ShieldCheck size={14} className="mb-1.5 inline text-emerald-400" /> Private by design: your records are protected by Supabase Row Level Security. Only your account can read or write your financial data.
             {' '}Current month remaining: <span className="font-semibold text-emerald-400">{mad(getMonthStats(data, data.months[0]?.key ?? '2026-12').remaining)}</span>.
           </div>
         </Card>

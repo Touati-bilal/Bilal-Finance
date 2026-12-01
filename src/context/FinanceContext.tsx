@@ -1,11 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppData, Debt, MonthRecord, SavingsGoal, Settings, Transaction } from '../types'
 import { defaultMonthKey } from '../lib/date'
 import { emptyMonthRecord } from '../lib/finance'
 import { loadData, loadSessionKey, saveData, saveSessionKey } from '../lib/storage'
 import { uid } from '../lib/format'
+import { useAuth } from './AuthContext'
+import { cloud } from '../lib/cloudSync'
+import { supabase } from '../lib/supabase'
 
 const MONTH_KEY = 'bilalfinance:selectedMonth'
+
+export type SyncStatus = 'offline' | 'loading' | 'synced' | 'syncing' | 'error'
 
 export interface Toast {
   id: string
@@ -39,6 +44,9 @@ interface FinanceContextValue {
   toasts: Toast[]
   notify: (message: string, tone?: Toast['tone']) => void
   dismissToast: (id: string) => void
+  syncStatus: SyncStatus
+  migrateLocalToCloud: () => Promise<void>
+  refreshFromCloud: () => Promise<void>
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null)
@@ -53,10 +61,17 @@ function readSelectedMonth(): string {
 }
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
+  const { status } = useAuth()
   const [data, setData] = useState<AppData>(loadData)
   const [selectedMonth, setMonth] = useState<string>(readSelectedMonth)
   const [toasts, setToasts] = useState<Toast[]>([])
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(status === 'authenticated' ? 'loading' : 'offline')
+  const lastPushed = useRef<string>('')
+  const appliedRemote = useRef(false)
 
+  const isCloud = status === 'authenticated'
+
+  // Always keep a local copy for offline access and migration safety.
   useEffect(() => saveData(data), [data])
 
   useEffect(() => {
@@ -79,6 +94,94 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const dismissToast = useCallback((id: string) => setToasts((current) => current.filter((t) => t.id !== id)), [])
+
+  // Load cloud data when authenticated.
+  const refreshFromCloud = useCallback(async () => {
+    if (status !== 'authenticated') return
+    setSyncStatus((s) => (s === 'offline' ? 'loading' : s))
+    try {
+      const remote = await cloud.load()
+      if (!remote) return
+      appliedRemote.current = true
+      setData((current) => {
+        // Preserve the local-only Gemini key; it is never stored in the cloud.
+        return {
+          ...remote,
+          settings: { ...remote.settings, aiApiKey: current.settings.aiApiKey, aiKeyStorage: current.settings.aiKeyStorage },
+        }
+      })
+      lastPushed.current = JSON.stringify(remote)
+      setSyncStatus('synced')
+    } catch (err) {
+      setSyncStatus('error')
+      notify(err instanceof Error ? err.message : 'Cloud sync failed', 'error')
+    }
+  }, [status, notify])
+
+  useEffect(() => {
+    if (status === 'authenticated') {
+      refreshFromCloud()
+    } else {
+      setSyncStatus('offline')
+      appliedRemote.current = false
+    }
+  }, [status, refreshFromCloud])
+
+  // Realtime: subscribe to all finance tables; reload when another device changes data.
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    const channel = supabase
+      .channel('bilalfinance-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_transactions' }, () => refreshFromCloud())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_debts' }, () => refreshFromCloud())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_goals' }, () => refreshFromCloud())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_months' }, () => refreshFromCloud())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_settings' }, () => refreshFromCloud())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bf_reports' }, () => refreshFromCloud())
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [status, refreshFromCloud])
+
+  // Push local changes to the cloud after a short debounce.
+  useEffect(() => {
+    if (!isCloud || appliedRemote.current) {
+      if (appliedRemote.current && JSON.stringify(data) === lastPushed.current) {
+        appliedRemote.current = false
+      }
+      return
+    }
+    const serialized = JSON.stringify(data)
+    if (serialized === lastPushed.current) return
+    const timer = window.setTimeout(async () => {
+      setSyncStatus('syncing')
+      try {
+        await cloud.pushAll(data)
+        lastPushed.current = serialized
+        setSyncStatus('synced')
+      } catch (err) {
+        setSyncStatus('error')
+        notify(err instanceof Error ? err.message : 'Could not sync changes', 'error')
+      }
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [data, isCloud, notify])
+
+  const migrateLocalToCloud = useCallback(async () => {
+    if (status !== 'authenticated') throw new Error('Sign in first')
+    setSyncStatus('syncing')
+    try {
+      await cloud.pushAll(data)
+      lastPushed.current = JSON.stringify(data)
+      setSyncStatus('synced')
+      notify('Local data imported to your cloud account.', 'success')
+    } catch (err) {
+      setSyncStatus('error')
+      notify(err instanceof Error ? err.message : 'Migration failed', 'error')
+      throw err
+    }
+  }, [status, data, notify])
 
   const value = useMemo<FinanceContextValue>(
     () => ({
@@ -189,7 +292,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
       setAIStorage: (storage) => {
         setData((current) => {
-          // Move the existing key atomically so it is never lost during the switch.
           const key = storage === 'session' ? current.settings.aiApiKey || '' : loadSessionKey()
           saveSessionKey(storage === 'session' ? key : '')
           return {
@@ -201,8 +303,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       toasts,
       notify,
       dismissToast,
+      syncStatus,
+      migrateLocalToCloud,
+      refreshFromCloud,
     }),
-    [data, selectedMonth, toasts, notify, dismissToast],
+    [data, selectedMonth, toasts, notify, dismissToast, syncStatus, migrateLocalToCloud, refreshFromCloud],
   )
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>

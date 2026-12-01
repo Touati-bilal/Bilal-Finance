@@ -19,6 +19,7 @@ import {
   Info,
 } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
+import { useAuth } from '../context/AuthContext'
 import { getMonthStats } from '../lib/finance'
 import { mad, num } from '../lib/format'
 import { monthLabel } from '../lib/date'
@@ -86,7 +87,8 @@ function Toasts() {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { data, selectedMonth } = useFinance()
+  const { data, selectedMonth, syncStatus } = useFinance()
+  const { user } = useAuth()
   const [quickAdd, setQuickAdd] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const location = useLocation()
@@ -125,7 +127,13 @@ export function Layout({ children }: { children: ReactNode }) {
             />
           </div>
         </div>
-        <p className="px-6 pb-5 text-[10px] text-slate-600">Private · Local-only · No account</p>
+        <div className="px-6 pb-5 text-[10px] text-slate-600">
+          <p className="flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${syncStatus === 'synced' ? 'bg-emerald-400' : syncStatus === 'error' ? 'bg-red-400' : 'bg-slate-500'}`} />
+            {syncStatus === 'synced' ? 'Synced' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'loading' ? 'Loading…' : 'Local'}
+          </p>
+          {user?.email && <p className="mt-1 truncate">{user.email}</p>}
+        </div>
       </aside>
 
       {/* Main column */}
