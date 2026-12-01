@@ -1,16 +1,18 @@
 /* Bilal Finance — offline app shell.
    Only same-origin GET requests are cached. Gemini AI calls are cross-origin and never touched. */
 
-const VERSION = 'bilal-finance-v2'
+const VERSION = 'bilal-finance-v3'
 const CACHE = VERSION + '-shell'
 const PRECACHE = [
   './',
   './index.html',
   './manifest.json',
-  './favicon.svg',
+  './favicon.ico',
+  './assets/logo.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './apple-touch-icon.png',
-  './icon-192.png',
-  './icon-512.png',
 ]
 
 self.addEventListener('install', (event) => {

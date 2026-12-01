@@ -52,11 +52,11 @@ Bilal Finance is an installable Progressive Web App, designed phone-first with a
 
 - **Android / Chrome**: open the deployed site, tap the browser menu, then **Install app** / **Add to Home screen**.
 - **iPhone / Safari**: open the site, tap **Share**, then **Add to Home Screen**.
-- The home-screen icon, splash screen and standalone window all use the Bilal Finance brand (`public/logo/`).
+- The home-screen icon, splash screen and standalone window all use the official Bilal Finance emerald wallet logo (`public/assets/bilal-finance-logo.png`).
 - After the first online load, the app shell, icons, styles and scripts are cached by a service worker (`public/sw.js`). The app opens and works offline; all financial data is stored locally in `localStorage`.
 - Gemini AI analysis needs an internet connection. All other pages and records work offline.
 
-Brand assets: `public/logo/bilal-full-dark.svg`, `bilal-icon-dark.svg`, `bilal-icon-light.svg`, `bilal-app-icon.svg`, `bilal-maskable.svg`, plus `icon-192.png`, `icon-512.png`, maskable variants and `favicon.svg` in `public/`.
+Brand assets: the source logo is `public/assets/bilal-finance-logo.png`, with optimized variants at `public/assets/logo.png`, `public/favicon.ico`, `public/icons/icon-192.png`, `public/icons/icon-512.png` and `public/icons/icon-maskable-512.png`.
 
 ## Deploy
 
