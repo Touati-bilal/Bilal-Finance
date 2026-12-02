@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { FinanceProvider } from './context/FinanceContext'
 import { Layout } from './components/Layout'
 import { AuthPage } from './pages/Auth'
+import { ResetPasswordPage } from './pages/ResetPassword'
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
 const Transactions = lazy(() => import('./pages/Transactions').then((m) => ({ default: m.Transactions })))
@@ -33,9 +34,10 @@ function BootLoader() {
 }
 
 function ProtectedApp() {
-  const { status } = useAuth()
+  const { status, recovery } = useAuth()
   if (status === 'loading') return <BootLoader />
   if (status === 'anonymous') return <AuthPage />
+  if (recovery) return <ResetPasswordPage />
 
   return (
     <FinanceProvider>

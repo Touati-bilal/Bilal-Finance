@@ -4,14 +4,46 @@ import { supabase } from '../lib/supabase'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 
+const RECOVERY_KEY = 'bilalfinance:recovery-pending:v1'
+
+/**
+ * The origin + path the app is served from, without the hash route. Supabase
+ * appends its callback query string here, so the URL must be in the project's
+ * redirect allow-list.
+ */
+function appBaseUrl(): string {
+  return `${window.location.origin}${window.location.pathname}`
+}
+
+function hasRecoveryMarker(): boolean {
+  try {
+    return localStorage.getItem(RECOVERY_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setRecoveryMarker(active: boolean): void {
+  try {
+    if (active) localStorage.setItem(RECOVERY_KEY, '1')
+    else localStorage.removeItem(RECOVERY_KEY)
+  } catch {
+    /* private browsing can block storage */
+  }
+}
+
 interface AuthContextValue {
   status: AuthStatus
   user: User | null
   session: Session | null
+  /** True while the user arrived from a password-recovery email link. */
+  recovery: boolean
   signUp: (email: string, password: string, displayName?: string) => Promise<{ error: string | null; needsConfirmation: boolean }>
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
   resetPassword: (email: string) => Promise<string | null>
+  updatePassword: (password: string) => Promise<string | null>
+  cancelRecovery: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -19,19 +51,34 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [status, setStatus] = useState<AuthStatus>('loading')
+  const [recovery, setRecovery] = useState(false)
 
   useEffect(() => {
     let mounted = true
+
+    // Subscribe first so a recovery event fired during URL detection is not
+    // missed, then restore the persisted session.
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      if (!mounted) return
+      setSession(next)
+      setStatus(next ? 'authenticated' : 'anonymous')
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMarker(true)
+        setRecovery(true)
+      }
+      if (event === 'SIGNED_OUT') {
+        setRecoveryMarker(false)
+        setRecovery(false)
+      }
+    })
+
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return
       setSession(data.session)
       setStatus(data.session ? 'authenticated' : 'anonymous')
+      if (data.session && hasRecoveryMarker()) setRecovery(true)
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
-      if (!mounted) return
-      setSession(next)
-      setStatus(next ? 'authenticated' : 'anonymous')
-    })
+
     return () => {
       mounted = false
       sub.subscription.unsubscribe()
@@ -42,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { display_name: displayName ?? '' }, emailRedirectTo: window.location.origin },
+      options: { data: { display_name: displayName ?? '' }, emailRedirectTo: appBaseUrl() },
     })
     if (error) return { error: error.message, needsConfirmation: false }
     return { error: null, needsConfirmation: !data.session }
@@ -50,18 +97,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
-    return error ? error.message : null
+    if (error) return error.message
+    setRecoveryMarker(false)
+    setRecovery(false)
+    return null
   }, [])
 
   const signOut = useCallback(async () => {
+    setRecoveryMarker(false)
+    setRecovery(false)
     await supabase.auth.signOut()
   }, [])
 
   const resetPassword = useCallback(async (email: string) => {
+    // Remember that this browser is expecting a recovery link so the app can
+    // show the "new password" screen even if the recovery event raced startup.
+    setRecoveryMarker(true)
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/#/reset-password`,
+      redirectTo: appBaseUrl(),
     })
+    if (error) setRecoveryMarker(false)
     return error ? error.message : null
+  }, [])
+
+  const updatePassword = useCallback(async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) return error.message
+    // The password is already changed: clear the persistent marker so a reload
+    // opens the app normally, while this screen stays open to confirm success.
+    setRecoveryMarker(false)
+    return null
+  }, [])
+
+  const cancelRecovery = useCallback(() => {
+    setRecoveryMarker(false)
+    setRecovery(false)
   }, [])
 
   const value = useMemo<AuthContextValue>(
@@ -69,12 +139,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user: session?.user ?? null,
       session,
+      recovery,
       signUp,
       signIn,
       signOut,
       resetPassword,
+      updatePassword,
+      cancelRecovery,
     }),
-    [status, session, signUp, signIn, signOut, resetPassword],
+    [status, session, recovery, signUp, signIn, signOut, resetPassword, updatePassword, cancelRecovery],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

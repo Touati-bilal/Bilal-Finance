@@ -26,6 +26,7 @@ export function Savings() {
   const [depositGoal, setDepositGoal] = useState<SavingsGoal | null>(null)
   const [depositOpen, setDepositOpen] = useState(false)
   const [editTx, setEditTx] = useState<Transaction | null>(null)
+  const [goalSaving, setGoalSaving] = useState(false)
 
   const history = data.transactions
     .filter((t) => t.type === 'savings')
@@ -38,16 +39,19 @@ export function Savings() {
     setGoalForm(true)
   }
 
-  function saveGoal() {
+  async function saveGoal() {
+    if (goalSaving) return
     if (!draft.name.trim() || draft.targetAmount <= 0) return notify('Enter a goal name and target above 0', 'error')
-    if (editing) {
-      updateGoal(editing.id, { ...draft, name: draft.name.trim() })
-      notify('Savings goal updated')
-    } else {
-      addGoal({ ...draft, name: draft.name.trim() })
-      notify('Savings goal created')
+    setGoalSaving(true)
+    try {
+      const payload = { ...draft, name: draft.name.trim() }
+      const ok = editing ? await updateGoal(editing.id, payload) : await addGoal(payload)
+      if (!ok) return
+      notify(editing ? 'Savings goal updated' : 'Savings goal created')
+      setGoalForm(false)
+    } finally {
+      setGoalSaving(false)
     }
-    setGoalForm(false)
   }
 
   return (
@@ -158,8 +162,8 @@ export function Savings() {
           <Field label="Notes" className="sm:col-span-2"><textarea className="input min-h-[72px] resize-y" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></Field>
         </div>
         <div className="mt-6 flex justify-end gap-2">
-          <button className="btn-secondary" onClick={() => setGoalForm(false)}>Cancel</button>
-          <button className="btn-primary" onClick={saveGoal}>Save goal</button>
+          <button className="btn-secondary" onClick={() => setGoalForm(false)} disabled={goalSaving}>Cancel</button>
+          <button className="btn-primary" onClick={saveGoal} disabled={goalSaving}>{goalSaving ? 'Saving…' : 'Save goal'}</button>
         </div>
       </Modal>
 
@@ -173,11 +177,11 @@ export function Savings() {
       <ConfirmDialog
         open={!!deletingGoal}
         onClose={() => setDeletingGoal(null)}
-        onConfirm={() => {
-          if (deletingGoal) {
-            deleteGoal(deletingGoal.id)
-            notify('Goal removed; deposits still count toward total savings', 'info')
-          }
+        onConfirm={async () => {
+          if (!deletingGoal) return false
+          const ok = await deleteGoal(deletingGoal.id)
+          if (ok) notify('Goal removed; deposits still count toward total savings', 'info')
+          return ok
         }}
         title="Delete this goal?"
         message={`“${deletingGoal?.name ?? ''}” will be removed. Deposits already recorded remain in your savings history and total.`}
@@ -185,11 +189,11 @@ export function Savings() {
       <ConfirmDialog
         open={!!deletingTx}
         onClose={() => setDeletingTx(null)}
-        onConfirm={() => {
-          if (deletingTx) {
-            deleteTransaction(deletingTx.id)
-            notify('Deposit deleted', 'info')
-          }
+        onConfirm={async () => {
+          if (!deletingTx) return false
+          const ok = await deleteTransaction(deletingTx.id)
+          if (ok) notify('Deposit deleted', 'info')
+          return ok
         }}
         title="Delete this deposit?"
         message="The deposit will be removed from savings history and your accumulated total will recalculate."

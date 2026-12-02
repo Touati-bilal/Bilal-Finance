@@ -44,6 +44,7 @@ function emptyDebt(): Omit<Debt, 'id' | 'createdAt'> {
 export function Debts() {
   const { data, selectedMonth, addDebt, updateDebt, deleteDebt, deleteTransaction, notify } = useFinance()
   const [formOpen, setFormOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<Debt | null>(null)
   const [draft, setDraft] = useState<Omit<Debt, 'id' | 'createdAt'>>(emptyDebt())
   const [deleting, setDeleting] = useState<Debt | null>(null)
@@ -62,16 +63,24 @@ export function Debts() {
     setFormOpen(true)
   }
 
-  function saveDebt() {
+  async function saveDebt() {
+    if (saving) return
     if (!draft.name.trim() || draft.initialAmount <= 0) return notify('Enter a name and a starting balance above 0', 'error')
-    if (editing) {
-      updateDebt(editing.id, { ...draft, name: draft.name.trim() })
-      notify('Debt updated')
-    } else {
-      addDebt({ ...draft, name: draft.name.trim() })
-      notify('Debt added')
+    setSaving(true)
+    try {
+      const payload = { ...draft, name: draft.name.trim() }
+      // Nothing is shown as "added" until Supabase confirms the write. On
+      // failure the form stays open with every value intact.
+      const ok = editing ? await updateDebt(editing.id, payload) : await addDebt(payload)
+      if (!ok) {
+        notify(editing ? 'Debt changes were not saved. Your edits are still here.' : 'Debt was not saved. Your entries are still here.', 'error')
+        return
+      }
+      notify(editing ? 'Debt updated successfully' : 'Debt added successfully')
+      setFormOpen(false)
+    } finally {
+      setSaving(false)
     }
-    setFormOpen(false)
   }
 
   return (
@@ -221,7 +230,7 @@ export function Debts() {
         <p className="hint">Remaining balance = starting balance − recorded payments. Edit the starting balance to recalibrate after an off-app adjustment.</p>
         <div className="mt-6 flex justify-end gap-2">
           <button className="btn-secondary" onClick={() => setFormOpen(false)}>Cancel</button>
-          <button className="btn-primary" onClick={saveDebt}>Save debt</button>
+          <button className="btn-primary" onClick={saveDebt} disabled={saving}>{saving ? 'Saving…' : 'Save debt'}</button>
         </div>
       </Modal>
 
@@ -236,11 +245,11 @@ export function Debts() {
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) {
-            deleteDebt(deleting.id)
-            notify('Debt removed; its payment records remain as generic debt payments', 'info')
-          }
+        onConfirm={async () => {
+          if (!deleting) return false
+          const ok = await deleteDebt(deleting.id)
+          if (ok) notify('Debt removed; its payment records remain as generic debt payments', 'info')
+          return ok
         }}
         title="Delete this debt?"
         message={`“${deleting?.name ?? ''}” will be removed. Individual payment transactions are kept but will no longer be linked to this debt. Consider editing instead if you only need to change the balance.`}
@@ -249,11 +258,11 @@ export function Debts() {
       <ConfirmDialog
         open={!!deletingPayment}
         onClose={() => setDeletingPayment(null)}
-        onConfirm={() => {
-          if (deletingPayment) {
-            deleteTransaction(deletingPayment)
-            notify('Payment record deleted', 'info')
-          }
+        onConfirm={async () => {
+          if (!deletingPayment) return false
+          const ok = await deleteTransaction(deletingPayment)
+          if (ok) notify('Payment record deleted', 'info')
+          return ok
         }}
         title="Delete this payment?"
         message="The payment will be removed from your records. The debt balance will increase again and monthly totals will recalculate."

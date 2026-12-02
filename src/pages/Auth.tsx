@@ -36,7 +36,7 @@ export function AuthPage() {
       } else {
         const err = await resetPassword(email.trim())
         if (err) setError(err)
-        else setMessage('Password reset link sent. Check your email.')
+        else setMessage('Password reset link sent. Open it on this device to choose a new password.')
       }
     } finally {
       setBusy(false)

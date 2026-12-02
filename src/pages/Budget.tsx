@@ -19,6 +19,8 @@ export function Budget() {
   const [planned, setPlanned] = useState('')
   const [category, setCategory] = useState(data.settings.categories[0] ?? 'Other')
   const [deleting, setDeleting] = useState<BudgetItem | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [copying, setCopying] = useState(false)
 
   function openForm(item?: BudgetItem) {
     setEditing(item ?? null)
@@ -28,15 +30,40 @@ export function Budget() {
     setFormOpen(true)
   }
 
-  function saveItem() {
+  async function saveItem() {
+    if (saving) return
     const value = toNumber(planned)
     if (!name.trim() || value < 0) return notify('Give the item a name and a valid amount', 'error')
     const items = editing
       ? record.budgetItems.map((i) => (i.id === editing.id ? { ...i, name: name.trim(), planned: value, category } : i))
       : [...record.budgetItems, { id: uid('budget'), name: name.trim(), planned: value, category }]
-    updateMonth(selectedMonth, { budgetItems: items })
-    notify(editing ? 'Budget item updated' : 'Budget item added')
-    setFormOpen(false)
+    setSaving(true)
+    try {
+      const ok = await updateMonth(selectedMonth, { budgetItems: items })
+      if (!ok) return
+      notify(editing ? 'Budget item updated' : 'Budget item added')
+      setFormOpen(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function copyPlan() {
+    if (copying) return
+    setCopying(true)
+    try {
+      const results = await Promise.all([
+        ...data.months.map((m) =>
+          m.key === selectedMonth
+            ? Promise.resolve(true)
+            : updateMonth(m.key, { budgetItems: record.budgetItems.map((i) => ({ ...i, id: uid('budget') })) }),
+        ),
+        updateSettings({ defaultBudgetItems: record.budgetItems.map((i) => ({ ...i, id: uid('budget') })), defaultSavingsGoal: record.savingsGoal, monthlySalary: record.income }),
+      ])
+      if (results.every(Boolean)) notify('Plan copied to every month and set as default')
+    } finally {
+      setCopying(false)
+    }
   }
 
   return (
@@ -47,11 +74,7 @@ export function Budget() {
         description="Your planned amounts — clearly separated from what actually happened. Change the plan any time without touching recorded transactions."
         action={
           <div className="flex gap-2">
-            <button className="btn-secondary" onClick={() => {
-              data.months.forEach((m) => updateMonth(m.key, { budgetItems: record.budgetItems.map((i) => ({ ...i, id: uid('budget') })) }))
-              updateSettings({ defaultBudgetItems: record.budgetItems.map((i) => ({ ...i, id: uid('budget') })), defaultSavingsGoal: record.savingsGoal, monthlySalary: record.income })
-              notify('Plan copied to every month and set as default')
-            }}><Copy size={15} /> Copy to all months</button>
+            <button className="btn-secondary" onClick={copyPlan} disabled={copying}><Copy size={15} /> {copying ? 'Copying…' : 'Copy to all months'}</button>
             <button className="btn-primary" onClick={() => openForm()}><Plus size={16} /> Add item</button>
           </div>
         }
@@ -144,19 +167,19 @@ export function Budget() {
           </Field>
         </div>
         <div className="mt-6 flex justify-end gap-2">
-          <button className="btn-secondary" onClick={() => setFormOpen(false)}>Cancel</button>
-          <button className="btn-primary" onClick={saveItem}>Save item</button>
+          <button className="btn-secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancel</button>
+          <button className="btn-primary" onClick={saveItem} disabled={saving}>{saving ? 'Saving…' : 'Save item'}</button>
         </div>
       </Modal>
 
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) {
-            updateMonth(selectedMonth, { budgetItems: record.budgetItems.filter((i) => i.id !== deleting.id) })
-            notify('Budget item removed', 'info')
-          }
+        onConfirm={async () => {
+          if (!deleting) return false
+          const ok = await updateMonth(selectedMonth, { budgetItems: record.budgetItems.filter((i) => i.id !== deleting.id) })
+          if (ok) notify('Budget item removed', 'info')
+          return ok
         }}
         title="Remove budget item?"
         message={`“${deleting?.name ?? ''}” will be removed from this month's plan. Recorded transactions are not affected.`}

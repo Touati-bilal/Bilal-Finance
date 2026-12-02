@@ -1,242 +1,336 @@
 import { supabase } from './supabase'
-import type { AppData, BudgetItem, Debt, MonthRecord, SavedReport, SavingsGoal, Settings, Transaction, TxType } from '../types'
-import { defaultMonthKey } from './date'
+import type { AppData, Settings } from '../types'
+import {
+  CONFLICT_TARGET,
+  TABLE_NAME,
+  categoryToRow,
+  debtToRow,
+  goalToRow,
+  hasFinancialRecords,
+  monthToRow,
+  reportToRow,
+  rowsToAppData,
+  settingsToRow,
+  transactionToRow,
+  type CloudRows,
+  type Entity,
+  type Row,
+} from './cloudSchema'
 
-type Row = Record<string, unknown>
+export interface CloudSnapshot {
+  data: AppData
+  hasSettings: boolean
+  hasFinancialRecords: boolean
+}
 
-const num = (v: unknown): number => Number(v ?? 0)
-const str = (v: unknown): string => String(v ?? '')
+export interface SyncResult {
+  upserted: number
+  deleted: number
+}
 
-function toAppData(
-  settingsRows: Row[],
-  monthRows: Row[],
-  txRows: Row[],
-  debtRows: Row[],
-  goalRows: Row[],
-  reportRows: Row[],
-): AppData {
-  const s = settingsRows[0] ?? {}
-  const settings: Settings = {
-    monthlySalary: num(s.monthly_salary),
-    currency: 'MAD',
-    categories: Array.isArray(s.categories) ? (s.categories as string[]) : [],
-    defaultBudgetItems: Array.isArray(s.default_budget_items) ? (s.default_budget_items as BudgetItem[]) : [],
-    defaultSavingsGoal: num(s.default_savings_goal),
-    geminiModel: str(s.gemini_model) || 'gemini-3.8-flash',
-    aiKeyStorage: s.ai_key_storage === 'local' ? 'local' : 'session',
-    aiApiKey: '', // never loaded from cloud
+const CHUNK_SIZE = 400
+
+const ENTITY_LABEL: Record<Entity, string> = {
+  transactions: 'transactions',
+  debts: 'debts',
+  goals: 'savings goals',
+  months: 'monthly budgets',
+  reports: 'monthly reports',
+  settings: 'settings',
+  categories: 'categories',
+}
+
+function describeDatabaseError(error: unknown): string {
+  if (!error) return 'Unknown database error.'
+  if (typeof error === 'string') return error
+  const e = error as { message?: string; details?: string; hint?: string; code?: string }
+  const parts = [e.message, e.details, e.hint].filter(Boolean)
+  const text = parts.join(' — ') || 'Unknown database error.'
+  return e.code ? `${text} [${e.code}]` : text
+}
+
+/** Keep the full PostgREST error fields visible while developing. */
+function logDatabaseError(operation: string, error: unknown) {
+  if (!import.meta.env.DEV || !error || typeof error === 'string') return
+  const e = error as { message?: string; code?: string; details?: string; hint?: string }
+  console.error(`[Supabase] ${operation} failed`, {
+    message: e.message,
+    code: e.code,
+    details: e.details,
+    hint: e.hint,
+  })
+}
+
+async function requireUserId(): Promise<string> {
+  // Use the cached session rather than a network round-trip to /auth/v1/user.
+  // Every query is still owner-scoped by RLS, and this keeps saves working on
+  // slow or flaky connections.
+  const { data, error } = await supabase.auth.getSession()
+  if (error) throw new Error(`Could not verify your session: ${error.message}. Please sign in again.`)
+  const userId = data.session?.user.id
+  if (!userId) throw new Error('Your session has expired. Please sign in again.')
+  return userId
+}
+
+function chunks<T>(items: T[], size = CHUNK_SIZE): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+function rowEqual(a: Row, b: Row): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/**
+ * Stable, order-independent representation of user data. The local Gemini key
+ * is intentionally excluded: it is never part of cloud state.
+ */
+export function canonicalData(data: AppData): string {
+  const bySource = (a: Row, b: Row) => String(a.source_id).localeCompare(String(b.source_id))
+  const byMonth = (a: Row, b: Row) => String(a.month_key).localeCompare(String(b.month_key))
+  return JSON.stringify({
+    settings: settingsToRow(data.settings, 'user'),
+    categories: data.settings.categories.map((name, index) => categoryToRow(name, index, 'user')),
+    transactions: data.transactions.map((tx) => transactionToRow(tx, 'user')).sort(bySource),
+    debts: data.debts.map((debt) => debtToRow(debt, 'user')).sort(bySource),
+    goals: data.goals.map((goal) => goalToRow(goal, 'user')).sort(bySource),
+    months: data.months.map((month) => monthToRow(month, 'user')).sort(byMonth),
+    reports: Object.values(data.reports).map((report) => reportToRow(report, 'user')).sort(byMonth),
+  })
+}
+
+export function cloudDataEqual(a: AppData, b: AppData): boolean {
+  return canonicalData(a) === canonicalData(b)
+}
+
+async function upsertRows(entity: Entity, rows: Row[], userId: string): Promise<number> {
+  if (rows.length === 0) return 0
+  let count = 0
+  for (const batch of chunks(rows)) {
+    const { error } = await supabase
+      .from(TABLE_NAME[entity])
+      .upsert(batch, { onConflict: CONFLICT_TARGET[entity] })
+    if (error) {
+      logDatabaseError(`upsert ${TABLE_NAME[entity]}`, error)
+      throw new Error(`Could not save ${ENTITY_LABEL[entity]} (user ${userId.slice(0, 8)}…): ${describeDatabaseError(error)}`)
+    }
+    count += batch.length
+  }
+  return count
+}
+
+async function deleteByColumn(entity: Entity, column: string, values: string[]): Promise<number> {
+  if (values.length === 0) return 0
+  let count = 0
+  for (const batch of chunks(values)) {
+    const { error } = await supabase.from(TABLE_NAME[entity]).delete().in(column, batch)
+    if (error) {
+      logDatabaseError(`delete ${TABLE_NAME[entity]}`, error)
+      throw new Error(`Could not delete ${ENTITY_LABEL[entity]}: ${describeDatabaseError(error)}`)
+    }
+    count += batch.length
+  }
+  return count
+}
+
+/**
+ * Uploads every local record with idempotent upserts. Safe to call repeatedly:
+ * (user_id, source_id) and (user_id, month_key) uniqueness guarantee that the
+ * same record is never inserted twice. Never deletes cloud records.
+ */
+async function pushAll(data: AppData): Promise<SyncResult> {
+  return saveChanges(null, data)
+}
+
+/**
+ * Diffs the last known cloud state against the new local state and performs
+ * only the required INSERT/UPDATE/DELETE operations. This is the function the
+ * app runs after every change, so it is the single source of truth for sync.
+ */
+async function saveChanges(previous: AppData | null, next: AppData): Promise<SyncResult> {
+  const userId = await requireUserId()
+  let upserted = 0
+  let deleted = 0
+
+  // Categories first: they are referenced (by name) by budgets and transactions.
+  const prevCategories = previous?.settings.categories ?? []
+  if (!previous || JSON.stringify(prevCategories) !== JSON.stringify(next.settings.categories)) {
+    upserted += await upsertRows(
+      'categories',
+      next.settings.categories.map((name, index) => categoryToRow(name, index, userId)),
+      userId,
+    )
+    const removed = prevCategories.filter((name) => !next.settings.categories.includes(name))
+    deleted += await deleteByColumn('categories', 'source_id', removed)
   }
 
-  const transactions: Transaction[] = txRows.map((r) => ({
-    id: str(r.id),
-    type: str(r.type) as TxType,
-    title: str(r.title),
-    amount: num(r.amount),
-    category: str(r.category),
-    date: str(r.transaction_date),
-    note: str(r.note),
-    debtId: r.debt_id ? str(r.debt_id) : undefined,
-    goalId: r.goal_id ? str(r.goal_id) : undefined,
-    createdAt: str(r.created_at),
-  }))
+  // Debts and goals before transactions so links always resolve after a sync.
+  const prevDebts = new Map((previous?.debts ?? []).map((debt) => [debt.id, debt]))
+  const nextDebtIds = new Set(next.debts.map((debt) => debt.id))
+  upserted += await upsertRows(
+    'debts',
+    next.debts
+      .filter((debt) => {
+        const before = prevDebts.get(debt.id)
+        return !before || !rowEqual(debtToRow(before, userId), debtToRow(debt, userId))
+      })
+      .map((debt) => debtToRow(debt, userId)),
+    userId,
+  )
+  deleted += await deleteByColumn(
+    'debts',
+    'source_id',
+    (previous?.debts ?? []).filter((debt) => !nextDebtIds.has(debt.id)).map((debt) => debt.id),
+  )
 
-  const debts: Debt[] = debtRows.map((r) => ({
-    id: str(r.id),
-    name: str(r.name),
-    initialAmount: num(r.initial_amount),
-    monthlyPayment: num(r.monthly_payment),
-    startDate: str(r.start_date),
-    expectedEndDate: str(r.expected_end_date),
-    creditor: str(r.creditor),
-    notes: str(r.notes),
-    status: r.status === 'completed' ? 'completed' : 'active',
-    createdAt: str(r.created_at),
-  }))
+  const prevGoals = new Map((previous?.goals ?? []).map((goal) => [goal.id, goal]))
+  const nextGoalIds = new Set(next.goals.map((goal) => goal.id))
+  upserted += await upsertRows(
+    'goals',
+    next.goals
+      .filter((goal) => {
+        const before = prevGoals.get(goal.id)
+        return !before || !rowEqual(goalToRow(before, userId), goalToRow(goal, userId))
+      })
+      .map((goal) => goalToRow(goal, userId)),
+    userId,
+  )
+  deleted += await deleteByColumn(
+    'goals',
+    'source_id',
+    (previous?.goals ?? []).filter((goal) => !nextGoalIds.has(goal.id)).map((goal) => goal.id),
+  )
 
-  const goals: SavingsGoal[] = goalRows.map((r) => ({
-    id: str(r.id),
-    name: str(r.name),
-    targetAmount: num(r.target_amount),
-    creationDate: str(r.creation_date),
-    targetDate: str(r.target_date),
-    notes: str(r.notes),
-    status: ['completed', 'paused'].includes(str(r.status)) ? (r.status as SavingsGoal['status']) : 'active',
-    createdAt: str(r.created_at),
-  }))
+  // Monthly budgets.
+  const prevMonths = new Map((previous?.months ?? []).map((month) => [month.key, month]))
+  const nextMonthKeys = new Set(next.months.map((month) => month.key))
+  upserted += await upsertRows(
+    'months',
+    next.months
+      .filter((month) => {
+        const before = prevMonths.get(month.key)
+        return !before || !rowEqual(monthToRow(before, userId), monthToRow(month, userId))
+      })
+      .map((month) => monthToRow(month, userId)),
+    userId,
+  )
+  deleted += await deleteByColumn(
+    'months',
+    'month_key',
+    (previous?.months ?? []).filter((month) => !nextMonthKeys.has(month.key)).map((month) => month.key),
+  )
 
-  const months: MonthRecord[] = monthRows.map((r) => ({
-    key: str(r.month_key),
-    income: num(r.income),
-    savingsGoal: num(r.savings_goal),
-    notes: str(r.notes),
-    bestDecisions: str(r.best_decisions),
-    mistakes: str(r.mistakes),
-    budgetItems: Array.isArray(r.budget_items) ? (r.budget_items as BudgetItem[]) : [],
-  }))
+  // Saved AI reports.
+  const prevReports = previous?.reports ?? {}
+  const nextReports = next.reports
+  upserted += await upsertRows(
+    'reports',
+    Object.values(nextReports)
+      .filter((report) => {
+        const before = prevReports[report.month]
+        return !before || !rowEqual(reportToRow(before, userId), reportToRow(report, userId))
+      })
+      .map((report) => reportToRow(report, userId)),
+    userId,
+  )
+  deleted += await deleteByColumn(
+    'reports',
+    'month_key',
+    Object.keys(prevReports).filter((month) => !nextReports[month]),
+  )
 
-  const reports: Record<string, SavedReport> = {}
-  reportRows.forEach((r) => {
-    const month = str(r.month_key)
-    reports[month] = { month, content: str(r.content), model: str(r.model), generatedAt: str(r.generated_at) }
-  })
+  // The transaction ledger: income, expenses, savings deposits and debt payments.
+  const prevTx = new Map((previous?.transactions ?? []).map((tx) => [tx.id, tx]))
+  const nextTxIds = new Set(next.transactions.map((tx) => tx.id))
+  upserted += await upsertRows(
+    'transactions',
+    next.transactions
+      .filter((tx) => {
+        const before = prevTx.get(tx.id)
+        return !before || !rowEqual(transactionToRow(before, userId), transactionToRow(tx, userId))
+      })
+      .map((tx) => transactionToRow(tx, userId)),
+    userId,
+  )
+  deleted += await deleteByColumn(
+    'transactions',
+    'source_id',
+    (previous?.transactions ?? []).filter((tx) => !nextTxIds.has(tx.id)).map((tx) => tx.id),
+  )
 
+  // Settings and preferences (never the Gemini API key).
+  if (!previous || !rowEqual(settingsToRow(previous.settings, userId), settingsToRow(next.settings, userId))) {
+    upserted += await upsertRows('settings', [settingsToRow(next.settings, userId)], userId)
+  }
+
+  return { upserted, deleted }
+}
+
+async function load(fallbackSettings: Settings): Promise<CloudSnapshot> {
+  const userId = await requireUserId()
+
+  const [settingsResult, monthsResult, transactionsResult, debtsResult, goalsResult, reportsResult, categoriesResult] =
+    await Promise.all([
+      supabase.from('bf_settings').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('bf_months').select('*').eq('user_id', userId),
+      supabase.from('bf_transactions').select('*').eq('user_id', userId),
+      supabase.from('bf_debts').select('*').eq('user_id', userId),
+      supabase.from('bf_goals').select('*').eq('user_id', userId),
+      supabase.from('bf_reports').select('*').eq('user_id', userId),
+      supabase.from('bf_categories').select('*').eq('user_id', userId),
+    ])
+
+  const failures = [
+    settingsResult.error && `settings: ${describeDatabaseError(settingsResult.error)}`,
+    monthsResult.error && `monthly budgets: ${describeDatabaseError(monthsResult.error)}`,
+    transactionsResult.error && `transactions: ${describeDatabaseError(transactionsResult.error)}`,
+    debtsResult.error && `debts: ${describeDatabaseError(debtsResult.error)}`,
+    goalsResult.error && `savings goals: ${describeDatabaseError(goalsResult.error)}`,
+    reportsResult.error && `reports: ${describeDatabaseError(reportsResult.error)}`,
+    categoriesResult.error && `categories: ${describeDatabaseError(categoriesResult.error)}`,
+  ].filter(Boolean) as string[]
+
+  if (failures.length) {
+    for (const result of [settingsResult, monthsResult, transactionsResult, debtsResult, goalsResult, reportsResult, categoriesResult]) {
+      if (result.error) logDatabaseError('load cloud data', result.error)
+    }
+    throw new Error(failures.join(' · '))
+  }
+
+  const rows: CloudRows = {
+    settings: settingsResult.data ? (settingsResult.data as Row) : null,
+    months: (monthsResult.data ?? []) as Row[],
+    transactions: (transactionsResult.data ?? []) as Row[],
+    debts: (debtsResult.data ?? []) as Row[],
+    goals: (goalsResult.data ?? []) as Row[],
+    reports: (reportsResult.data ?? []) as Row[],
+    categories: (categoriesResult.data ?? []) as Row[],
+  }
+
+  const data = rowsToAppData(rows, fallbackSettings)
   return {
-    version: 1,
-    settings,
-    months,
-    transactions,
-    debts,
-    goals,
-    reports,
+    data,
+    hasSettings: !!settingsResult.data,
+    hasFinancialRecords: hasFinancialRecords(data),
   }
 }
 
-function sourceId(id: string): string {
-  return id
+async function clearAll(): Promise<void> {
+  const userId = await requireUserId()
+  const tables: Entity[] = ['transactions', 'debts', 'goals', 'months', 'reports', 'categories']
+  for (const entity of tables) {
+    const { error } = await supabase.from(TABLE_NAME[entity]).delete().eq('user_id', userId)
+    if (error) {
+      logDatabaseError(`reset ${TABLE_NAME[entity]}`, error)
+      throw new Error(`Could not reset ${ENTITY_LABEL[entity]}: ${describeDatabaseError(error)}`)
+    }
+  }
 }
 
 export const cloud = {
-  /** Fetch all Bilal Finance data for the authenticated user. */
-  async load(): Promise<AppData | null> {
-    const { data: auth } = await supabase.auth.getUser()
-    if (!auth.user) return null
-
-    const [s, m, t, d, g, r] = await Promise.all([
-      supabase.from('bf_settings').select('*').eq('user_id', auth.user.id).maybeSingle(),
-      supabase.from('bf_months').select('*').eq('user_id', auth.user.id),
-      supabase.from('bf_transactions').select('*').eq('user_id', auth.user.id),
-      supabase.from('bf_debts').select('*').eq('user_id', auth.user.id),
-      supabase.from('bf_goals').select('*').eq('user_id', auth.user.id),
-      supabase.from('bf_reports').select('*').eq('user_id', auth.user.id),
-    ])
-    const errors = [s.error, m.error, t.error, d.error, g.error, r.error].filter(Boolean)
-    if (errors.length) throw new Error(errors.map((e) => e?.message).join(', '))
-
-    return toAppData(
-      s.data ? [s.data as Row] : [],
-      (m.data ?? []) as Row[],
-      (t.data ?? []) as Row[],
-      (d.data ?? []) as Row[],
-      (g.data ?? []) as Row[],
-      (r.data ?? []) as Row[],
-    )
-  },
-
-  /** Replace all cloud data with the provided local data (used by migration). Uses upserts so duplicates are avoided. */
-  async pushAll(data: AppData): Promise<void> {
-    const { data: auth } = await supabase.auth.getUser()
-    if (!auth.user) throw new Error('Not authenticated')
-    const uid = auth.user.id
-
-    const settingsRow = {
-      user_id: uid,
-      monthly_salary: data.settings.monthlySalary,
-      default_savings_goal: data.settings.defaultSavingsGoal,
-      categories: data.settings.categories,
-      default_budget_items: data.settings.defaultBudgetItems,
-      gemini_model: data.settings.geminiModel,
-      ai_key_storage: data.settings.aiKeyStorage,
-      selected_month: defaultMonthKey(),
-      updated_at: new Date().toISOString(),
-    }
-    const { error: sErr } = await supabase.from('bf_settings').upsert(settingsRow, { onConflict: 'user_id' })
-    if (sErr) throw sErr
-
-    if (data.transactions.length) {
-      const rows = data.transactions.map((t) => ({
-        id: t.id,
-        user_id: uid,
-        type: t.type,
-        title: t.title,
-        amount: t.amount,
-        category: t.category,
-        note: t.note,
-        transaction_date: t.date,
-        debt_id: t.debtId || null,
-        goal_id: t.goalId || null,
-        created_at: t.createdAt,
-        source_id: sourceId(t.id),
-      }))
-      const { error } = await supabase.from('bf_transactions').upsert(rows, { onConflict: 'user_id,source_id' })
-      if (error) throw error
-    }
-
-    if (data.debts.length) {
-      const rows = data.debts.map((d) => ({
-        id: d.id,
-        user_id: uid,
-        name: d.name,
-        initial_amount: d.initialAmount,
-        monthly_payment: d.monthlyPayment,
-        start_date: d.startDate,
-        expected_end_date: d.expectedEndDate,
-        creditor: d.creditor,
-        notes: d.notes,
-        status: d.status,
-        created_at: d.createdAt,
-        source_id: sourceId(d.id),
-      }))
-      const { error } = await supabase.from('bf_debts').upsert(rows, { onConflict: 'user_id,source_id' })
-      if (error) throw error
-    }
-
-    if (data.goals.length) {
-      const rows = data.goals.map((g) => ({
-        id: g.id,
-        user_id: uid,
-        name: g.name,
-        target_amount: g.targetAmount,
-        creation_date: g.creationDate,
-        target_date: g.targetDate,
-        notes: g.notes,
-        status: g.status,
-        created_at: g.createdAt,
-        source_id: sourceId(g.id),
-      }))
-      const { error } = await supabase.from('bf_goals').upsert(rows, { onConflict: 'user_id,source_id' })
-      if (error) throw error
-    }
-
-    if (data.months.length) {
-      const rows = data.months.map((m) => ({
-        user_id: uid,
-        month_key: m.key,
-        income: m.income,
-        savings_goal: m.savingsGoal,
-        notes: m.notes,
-        best_decisions: m.bestDecisions,
-        mistakes: m.mistakes,
-        budget_items: m.budgetItems,
-      }))
-      const { error } = await supabase.from('bf_months').upsert(rows, { onConflict: 'user_id,month_key' })
-      if (error) throw error
-    }
-
-    const reports = Object.values(data.reports)
-    if (reports.length) {
-      const rows = reports.map((r) => ({
-        user_id: uid,
-        month_key: r.month,
-        content: r.content,
-        model: r.model,
-        generated_at: r.generatedAt,
-      }))
-      const { error } = await supabase.from('bf_reports').upsert(rows, { onConflict: 'user_id,month_key' })
-      if (error) throw error
-    }
-  },
-
-  /** Clear all Bilal Finance cloud data for the current user (used by reset). */
-  async clearAll(): Promise<void> {
-    const { data: auth } = await supabase.auth.getUser()
-    if (!auth.user) return
-    const uid = auth.user.id
-    await Promise.all([
-      supabase.from('bf_transactions').delete().eq('user_id', uid),
-      supabase.from('bf_debts').delete().eq('user_id', uid),
-      supabase.from('bf_goals').delete().eq('user_id', uid),
-      supabase.from('bf_months').delete().eq('user_id', uid),
-      supabase.from('bf_reports').delete().eq('user_id', uid),
-    ])
-  },
+  load,
+  saveChanges,
+  pushAll,
+  clearAll,
 }

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS bf_settings (
   default_savings_goal numeric(14,2) NOT NULL DEFAULT 0,
   categories text[] NOT NULL DEFAULT '{}',
   default_budget_items jsonb NOT NULL DEFAULT '[]'::jsonb,
-  gemini_model text NOT NULL DEFAULT 'gemini-3.8-flash',
+  gemini_model text NOT NULL DEFAULT 'gemini-2.5-flash',
   ai_key_storage text NOT NULL DEFAULT 'session' CHECK (ai_key_storage IN ('local','session')),
   selected_month text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -69,8 +69,8 @@ CREATE TABLE IF NOT EXISTS bf_debts (
   name text NOT NULL,
   initial_amount numeric(14,2) NOT NULL CHECK (initial_amount >= 0),
   monthly_payment numeric(14,2) NOT NULL DEFAULT 0,
-  start_date date NOT NULL,
-  expected_end_date date NOT NULL,
+  start_date date,
+  expected_end_date date,
   creditor text NOT NULL DEFAULT '',
   notes text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed')),
@@ -86,8 +86,8 @@ CREATE TABLE IF NOT EXISTS bf_goals (
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name text NOT NULL,
   target_amount numeric(14,2) NOT NULL CHECK (target_amount >= 0),
-  creation_date date NOT NULL,
-  target_date date NOT NULL,
+  creation_date date,
+  target_date date,
   notes text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','completed','paused')),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -116,41 +116,69 @@ ALTER TABLE bf_debts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bf_goals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bf_reports ENABLE ROW LEVEL SECURITY;
 
--- RLS policies: owners only
-CREATE POLICY "own_profiles_select" ON bf_profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "own_profiles_insert" ON bf_profiles FOR INSERT WITH CHECK (auth.uid() = id);
-CREATE POLICY "own_profiles_update" ON bf_profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
-CREATE POLICY "own_profiles_delete" ON bf_profiles FOR DELETE USING (auth.uid() = id);
+-- RLS policies: owners only (idempotent so the migration can be replayed safely)
+DROP POLICY IF EXISTS "own_profiles_select" ON bf_profiles;
+DROP POLICY IF EXISTS "own_profiles_insert" ON bf_profiles;
+DROP POLICY IF EXISTS "own_profiles_update" ON bf_profiles;
+DROP POLICY IF EXISTS "own_profiles_delete" ON bf_profiles;
+CREATE POLICY "own_profiles_select" ON bf_profiles FOR SELECT TO authenticated USING (auth.uid() = id);
+CREATE POLICY "own_profiles_insert" ON bf_profiles FOR INSERT TO authenticated WITH CHECK (auth.uid() = id);
+CREATE POLICY "own_profiles_update" ON bf_profiles FOR UPDATE TO authenticated USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+CREATE POLICY "own_profiles_delete" ON bf_profiles FOR DELETE TO authenticated USING (auth.uid() = id);
 
-CREATE POLICY "own_settings_select" ON bf_settings FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_settings_insert" ON bf_settings FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_settings_update" ON bf_settings FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_settings_delete" ON bf_settings FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_settings_select" ON bf_settings;
+DROP POLICY IF EXISTS "own_settings_insert" ON bf_settings;
+DROP POLICY IF EXISTS "own_settings_update" ON bf_settings;
+DROP POLICY IF EXISTS "own_settings_delete" ON bf_settings;
+CREATE POLICY "own_settings_select" ON bf_settings FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_settings_insert" ON bf_settings FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_settings_update" ON bf_settings FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_settings_delete" ON bf_settings FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "own_transactions_select" ON bf_transactions FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_transactions_insert" ON bf_transactions FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_transactions_update" ON bf_transactions FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_transactions_delete" ON bf_transactions FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_transactions_select" ON bf_transactions;
+DROP POLICY IF EXISTS "own_transactions_insert" ON bf_transactions;
+DROP POLICY IF EXISTS "own_transactions_update" ON bf_transactions;
+DROP POLICY IF EXISTS "own_transactions_delete" ON bf_transactions;
+CREATE POLICY "own_transactions_select" ON bf_transactions FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_transactions_insert" ON bf_transactions FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_transactions_update" ON bf_transactions FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_transactions_delete" ON bf_transactions FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "own_months_select" ON bf_months FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_months_insert" ON bf_months FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_months_update" ON bf_months FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_months_delete" ON bf_months FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_months_select" ON bf_months;
+DROP POLICY IF EXISTS "own_months_insert" ON bf_months;
+DROP POLICY IF EXISTS "own_months_update" ON bf_months;
+DROP POLICY IF EXISTS "own_months_delete" ON bf_months;
+CREATE POLICY "own_months_select" ON bf_months FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_months_insert" ON bf_months FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_months_update" ON bf_months FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_months_delete" ON bf_months FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "own_debts_select" ON bf_debts FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_debts_insert" ON bf_debts FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_debts_update" ON bf_debts FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_debts_delete" ON bf_debts FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_debts_select" ON bf_debts;
+DROP POLICY IF EXISTS "own_debts_insert" ON bf_debts;
+DROP POLICY IF EXISTS "own_debts_update" ON bf_debts;
+DROP POLICY IF EXISTS "own_debts_delete" ON bf_debts;
+CREATE POLICY "own_debts_select" ON bf_debts FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_debts_insert" ON bf_debts FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_debts_update" ON bf_debts FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_debts_delete" ON bf_debts FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "own_goals_select" ON bf_goals FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_goals_insert" ON bf_goals FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_goals_update" ON bf_goals FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_goals_delete" ON bf_goals FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_goals_select" ON bf_goals;
+DROP POLICY IF EXISTS "own_goals_insert" ON bf_goals;
+DROP POLICY IF EXISTS "own_goals_update" ON bf_goals;
+DROP POLICY IF EXISTS "own_goals_delete" ON bf_goals;
+CREATE POLICY "own_goals_select" ON bf_goals FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_goals_insert" ON bf_goals FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_goals_update" ON bf_goals FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_goals_delete" ON bf_goals FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "own_reports_select" ON bf_reports FOR SELECT USING (auth.uid() = user_id);
-CREATE POLICY "own_reports_insert" ON bf_reports FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_reports_update" ON bf_reports FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "own_reports_delete" ON bf_reports FOR DELETE USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "own_reports_select" ON bf_reports;
+DROP POLICY IF EXISTS "own_reports_insert" ON bf_reports;
+DROP POLICY IF EXISTS "own_reports_update" ON bf_reports;
+DROP POLICY IF EXISTS "own_reports_delete" ON bf_reports;
+CREATE POLICY "own_reports_select" ON bf_reports FOR SELECT TO authenticated USING (auth.uid() = user_id);
+CREATE POLICY "own_reports_insert" ON bf_reports FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_reports_update" ON bf_reports FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "own_reports_delete" ON bf_reports FOR DELETE TO authenticated USING (auth.uid() = user_id);
 
 -- Auto-create profile + settings on signup
 CREATE OR REPLACE FUNCTION bf_handle_new_user()
@@ -172,7 +200,25 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
+-- Only remove the old trigger name when it belongs to Bilal Finance. This
+-- project may be shared with another application, so never drop an unrelated
+-- auth.users trigger.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_trigger t
+    JOIN pg_proc p ON p.oid = t.tgfoid
+    WHERE t.tgname = 'on_auth_user_created'
+      AND t.tgrelid = 'auth.users'::regclass
+      AND p.proname = 'bf_handle_new_user'
+  ) THEN
+    DROP TRIGGER on_auth_user_created ON auth.users;
+  END IF;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS bf_on_auth_user_created ON auth.users;
+CREATE TRIGGER bf_on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION bf_handle_new_user();

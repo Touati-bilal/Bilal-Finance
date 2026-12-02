@@ -38,8 +38,12 @@ export function SettingsPage() {
     resetData,
     notify,
     syncStatus,
+    syncError,
+    retrySync,
     migrateLocalToCloud,
     refreshFromCloud,
+    hasLocalBackup,
+    mergeLocalBackup,
   } = useFinance()
   const { user, signOut, status } = useAuth()
   const [migrating, setMigrating] = useState(false)
@@ -57,6 +61,7 @@ export function SettingsPage() {
   const [budgetName, setBudgetName] = useState('')
   const [budgetPlanned, setBudgetPlanned] = useState('')
   const [budgetCategory, setBudgetCategory] = useState('Subscriptions')
+  const [savingPreference, setSavingPreference] = useState(false)
 
   const hasKey = !!getApiKey()
   const modelKnown = GEMINI_MODELS.some((m) => m.id === data.settings.geminiModel)
@@ -100,15 +105,38 @@ export function SettingsPage() {
     setBudgetForm(true)
   }
 
-  function saveDefaultBudget() {
+  async function saveDefaultBudget() {
+    if (savingPreference) return
     const value = toNumber(budgetPlanned)
     if (!budgetName.trim() || value < 0) return notify('Enter a name and valid amount', 'error')
     const items = budgetEdit
       ? data.settings.defaultBudgetItems.map((i) => (i.id === budgetEdit.id ? { ...i, name: budgetName.trim(), planned: value, category: budgetCategory } : i))
       : [...data.settings.defaultBudgetItems, { id: uid('budget'), name: budgetName.trim(), planned: value, category: budgetCategory }]
-    updateSettings({ defaultBudgetItems: items })
-    notify('Default budget updated')
-    setBudgetForm(false)
+    setSavingPreference(true)
+    try {
+      const ok = await updateSettings({ defaultBudgetItems: items })
+      if (!ok) return
+      notify('Default budget updated')
+      setBudgetForm(false)
+    } finally {
+      setSavingPreference(false)
+    }
+  }
+
+  async function renameSelectedCategory() {
+    if (savingPreference) return
+    const to = renameValue.trim()
+    if (!to || !renaming) return
+    if (data.settings.categories.includes(to) && to !== renaming) return notify('That category already exists', 'error')
+    setSavingPreference(true)
+    try {
+      const ok = await renameCategory(renaming, to)
+      if (!ok) return
+      setRenaming(null)
+      notify('Category renamed everywhere')
+    } finally {
+      setSavingPreference(false)
+    }
   }
 
   return (
@@ -133,10 +161,25 @@ export function SettingsPage() {
         <div className="space-y-3 px-5 py-5">
           <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2.5">
             <span className="text-sm text-slate-400">Status</span>
-            <span className={`text-sm font-medium ${syncStatus === 'error' ? 'text-red-400' : syncStatus === 'synced' ? 'text-emerald-400' : 'text-slate-300'}`}>
-              {syncStatus === 'synced' ? '✓ Synced' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'loading' ? 'Loading…' : syncStatus === 'error' ? 'Sync error' : 'Local only'}
+            <span className={`text-sm font-medium ${syncStatus === 'error' ? 'text-red-400' : syncStatus === 'saved' ? 'text-emerald-400' : syncStatus === 'saving' || syncStatus === 'loading' ? 'text-amber-300' : 'text-slate-300'}`}>
+              {syncStatus === 'saved'
+                ? '✓ Saved to cloud'
+                : syncStatus === 'saving'
+                  ? 'Saving…'
+                  : syncStatus === 'loading'
+                    ? 'Loading…'
+                    : syncStatus === 'error'
+                      ? 'Could not save'
+                      : 'Local only'}
             </span>
           </div>
+          {syncStatus === 'error' && (
+            <div className="rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3 py-2.5">
+              <p className="text-xs leading-relaxed text-red-300">{syncError || 'Changes could not be saved to the cloud.'}</p>
+              <p className="mt-1 text-[11px] text-slate-500">Your changes are still kept on this device and will retry automatically.</p>
+              <button className="btn-secondary mt-2" onClick={() => retrySync()}><RefreshCw size={14} /> Retry now</button>
+            </div>
+          )}
           {status === 'authenticated' && (
             <div className="flex flex-wrap gap-2">
               <button className="btn-secondary" onClick={() => refreshFromCloud()}><RefreshCw size={14} /> Refresh from cloud</button>
@@ -144,6 +187,12 @@ export function SettingsPage() {
                 setMigrating(true)
                 try { await migrateLocalToCloud() } finally { setMigrating(false) }
               }}><CloudUpload size={14} /> {migrating ? 'Importing…' : 'Import local data to cloud'}</button>
+              {hasLocalBackup && (
+                <button className="btn-secondary" disabled={migrating} onClick={async () => {
+                  setMigrating(true)
+                  try { await mergeLocalBackup() } finally { setMigrating(false) }
+                }}><DatabaseBackup size={14} /> Merge saved local backup</button>
+              )}
             </div>
           )}
           <p className="text-xs leading-relaxed text-slate-500">
@@ -227,7 +276,8 @@ export function SettingsPage() {
                 {GEMINI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                 <option value="custom">Custom model ID…</option>
               </select>
-              {!modelKnown && <input className="input mt-2" value={data.settings.geminiModel} onChange={(e) => updateSettings({ geminiModel: e.target.value })} placeholder="gemini-3.6-flash" />}
+              {!modelKnown && <input className="input mt-2" value={data.settings.geminiModel} onChange={(e) => updateSettings({ geminiModel: e.target.value })} placeholder="gemini-2.5-flash" />}
+              <p className="hint mt-1">Only Google Gemini model IDs are supported. An invalid ID is rejected before any request is sent.</p>
             </div>
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-xs leading-relaxed text-amber-200/80">
               <AlertTriangle size={14} className="mb-1.5 inline" /> A frontend-only app cannot protect an API key from someone inspecting this browser. Use a restricted key. Financial data is sent to Google only when you click Analyze.
@@ -262,11 +312,12 @@ export function SettingsPage() {
           <div className="px-5 py-4">
             <div className="flex gap-2">
               <input className="input" placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-              <button className="btn-primary shrink-0" onClick={() => {
+              <button className="btn-primary shrink-0" onClick={async () => {
                 const name = newCategory.trim()
                 if (!name) return
                 if (data.settings.categories.includes(name)) return notify('That category already exists', 'error')
-                updateSettings({ categories: [...data.settings.categories, name] })
+                const ok = await updateSettings({ categories: [...data.settings.categories, name] })
+                if (!ok) return
                 setNewCategory('')
                 notify('Category added')
               }}><Plus size={15} /> Add</button>
@@ -341,38 +392,32 @@ export function SettingsPage() {
           </Field>
         </div>
         <div className="mt-6 flex justify-end gap-2">
-          <button className="btn-secondary" onClick={() => setBudgetForm(false)}>Cancel</button>
-          <button className="btn-primary" onClick={saveDefaultBudget}>Save</button>
+          <button className="btn-secondary" onClick={() => setBudgetForm(false)} disabled={savingPreference}>Cancel</button>
+          <button className="btn-primary" onClick={saveDefaultBudget} disabled={savingPreference}>{savingPreference ? 'Saving…' : 'Save'}</button>
         </div>
       </Modal>
 
       <Modal open={!!renaming} onClose={() => setRenaming(null)} title="Rename category">
         <Field label="New name"><input className="input" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} /></Field>
         <div className="mt-6 flex justify-end gap-2">
-          <button className="btn-secondary" onClick={() => setRenaming(null)}>Cancel</button>
-          <button className="btn-primary" onClick={() => {
-            const to = renameValue.trim()
-            if (!to || !renaming) return
-            if (data.settings.categories.includes(to) && to !== renaming) return notify('That category already exists', 'error')
-            renameCategory(renaming, to)
-            setRenaming(null)
-            notify('Category renamed everywhere')
-          }}>Rename</button>
+          <button className="btn-secondary" onClick={() => setRenaming(null)} disabled={savingPreference}>Cancel</button>
+          <button className="btn-primary" onClick={renameSelectedCategory} disabled={savingPreference}>{savingPreference ? 'Saving…' : 'Rename'}</button>
         </div>
       </Modal>
 
       <ConfirmDialog
         open={!!deletingCategory}
         onClose={() => setDeletingCategory(null)}
-        onConfirm={() => {
-          if (!deletingCategory) return
+        onConfirm={async () => {
+          if (!deletingCategory) return false
           const usage = categoryUsage(deletingCategory)
           if (usage.transactions > 0 || usage.budgets > 0) {
             notify('Category is in use — rename it instead', 'error')
-            return
+            return false
           }
-          updateSettings({ categories: data.settings.categories.filter((c) => c !== deletingCategory) })
-          notify('Category removed', 'info')
+          const ok = await updateSettings({ categories: data.settings.categories.filter((c) => c !== deletingCategory) })
+          if (ok) notify('Category removed', 'info')
+          return ok
         }}
         title="Delete category?"
         message={`“${deletingCategory ?? ''}” will be removed. Categories used by transactions or budgets cannot be deleted — rename them instead.`}
@@ -380,11 +425,11 @@ export function SettingsPage() {
       <ConfirmDialog
         open={!!pendingImport}
         onClose={() => setPendingImport(null)}
-        onConfirm={() => {
-          if (pendingImport) {
-            importData(pendingImport)
-            notify('Backup restored')
-          }
+        onConfirm={async () => {
+          if (!pendingImport) return false
+          const ok = await importData(pendingImport)
+          if (ok) notify('Backup restored')
+          return ok
         }}
         title="Replace all data with this backup?"
         message={`The backup contains ${pendingImport?.transactions.length ?? 0} transactions, ${pendingImport?.debts.length ?? 0} debts and ${pendingImport?.months.length ?? 0} months. Everything currently in this browser will be replaced.`}
@@ -393,7 +438,11 @@ export function SettingsPage() {
       <ConfirmDialog
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
-        onConfirm={() => { resetData(); notify('Financial data reset', 'info') }}
+        onConfirm={async () => {
+          const ok = await resetData()
+          if (ok) notify('Financial data reset', 'info')
+          return ok
+        }}
         title="Reset all financial data?"
         message="This permanently deletes every transaction, debt, savings goal, monthly note and AI report. This cannot be undone unless you have a JSON backup."
         confirmLabel="Delete everything"

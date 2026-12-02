@@ -129,8 +129,16 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
         <div className="px-6 pb-5 text-[10px] text-slate-600">
           <p className="flex items-center gap-1.5">
-            <span className={`h-1.5 w-1.5 rounded-full ${syncStatus === 'synced' ? 'bg-emerald-400' : syncStatus === 'error' ? 'bg-red-400' : 'bg-slate-500'}`} />
-            {syncStatus === 'synced' ? 'Synced' : syncStatus === 'syncing' ? 'Syncing…' : syncStatus === 'loading' ? 'Loading…' : 'Local'}
+            <span className={`h-1.5 w-1.5 rounded-full ${syncStatus === 'saved' ? 'bg-emerald-400' : syncStatus === 'saving' || syncStatus === 'loading' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-red-400' : 'bg-slate-500'}`} />
+            {syncStatus === 'saved'
+              ? 'Saved'
+              : syncStatus === 'saving'
+                ? 'Saving…'
+                : syncStatus === 'loading'
+                  ? 'Loading…'
+                  : syncStatus === 'error'
+                    ? 'Sync error'
+                    : 'Local only'}
           </p>
           {user?.email && <p className="mt-1 truncate">{user.email}</p>}
         </div>
@@ -146,6 +154,16 @@ export function Layout({ children }: { children: ReactNode }) {
                 <span className="text-xs text-slate-500">Tracking period</span>
               </div>
               <div className="flex items-center gap-2">
+                <NavLink
+                  to="/settings"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1.5 text-[11px] text-slate-400 transition hover:bg-white/[0.06] lg:hidden"
+                  title="Cloud sync status"
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${syncStatus === 'saved' ? 'bg-emerald-400' : syncStatus === 'saving' || syncStatus === 'loading' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-red-400' : 'bg-slate-500'}`} />
+                  <span className="hidden sm:inline">
+                    {syncStatus === 'saved' ? 'Saved' : syncStatus === 'saving' ? 'Saving…' : syncStatus === 'loading' ? 'Loading…' : syncStatus === 'error' ? 'Sync error' : 'Local'}
+                  </span>
+                </NavLink>
                 <MonthPicker />
                 <button className="btn-primary hidden sm:inline-flex" onClick={() => setQuickAdd(true)}>
                   <Plus size={16} /> New transaction
@@ -195,9 +213,16 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
         <div className="mt-5 flex items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs text-slate-400">
           <CircleDollarSign size={16} className="text-emerald-400" />
-          {num(data.transactions.length)} recorded transactions · all stored locally
+          {num(data.transactions.length)} recorded transactions · synced to your secure cloud account
         </div>
       </Modal>
+
+      {syncStatus === 'loading' && (
+        <div className="fixed inset-0 z-[150] flex flex-col items-center justify-center gap-3 bg-ink-950/85 backdrop-blur-sm">
+          <div className="h-9 w-9 animate-spin rounded-full border-2 border-emerald-500/25 border-t-emerald-400" />
+          <p className="text-sm text-slate-400">Loading your saved data…</p>
+        </div>
+      )}
 
       <TransactionForm open={quickAdd} onClose={() => setQuickAdd(false)} />
       <Toasts />

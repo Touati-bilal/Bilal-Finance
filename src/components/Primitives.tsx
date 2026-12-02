@@ -208,13 +208,15 @@ export function ConfirmDialog({
 }: {
   open: boolean
   onClose: () => void
-  onConfirm: () => void
+  /** Return false to keep the dialog open after a failed database write. */
+  onConfirm: () => void | boolean | Promise<boolean | void>
   title: string
   message: string
   confirmLabel?: string
   requireText?: string
 }) {
   const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
   useEffect(() => setValue(''), [open])
   const ready = !requireText || value.trim() === requireText
   return (
@@ -230,8 +232,16 @@ export function ConfirmDialog({
       )}
       <div className="mt-6 flex justify-end gap-2">
         <button className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-danger border border-red-500/30" disabled={!ready} onClick={() => { onConfirm(); onClose() }}>
-          {confirmLabel}
+        <button className="btn btn-danger border border-red-500/30" disabled={!ready || busy} onClick={async () => {
+          setBusy(true)
+          try {
+            const ok = await onConfirm()
+            if (ok !== false) onClose()
+          } finally {
+            setBusy(false)
+          }
+        }}>
+          {busy ? 'Saving…' : confirmLabel}
         </button>
       </div>
     </Modal>

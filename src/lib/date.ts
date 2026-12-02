@@ -28,6 +28,7 @@ export function shiftMonth(key: string, delta: number): string {
 }
 
 export function monthLabel(key: string): string {
+  if (!/^\d{4}-\d{2}$/.test(key)) return key || '—'
   const [year, month] = key.split('-').map(Number)
   return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(
     new Date(year, month - 1, 1),
@@ -35,6 +36,7 @@ export function monthLabel(key: string): string {
 }
 
 export function shortMonthLabel(key: string): string {
+  if (!/^\d{4}-\d{2}$/.test(key)) return key || '—'
   const [year, month] = key.split('-').map(Number)
   return new Intl.DateTimeFormat('en-US', { month: 'short' }).format(new Date(year, month - 1, 1)) +
     ` '${`${year}`.slice(-2)}`

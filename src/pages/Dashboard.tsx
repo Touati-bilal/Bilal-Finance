@@ -185,7 +185,7 @@ export function Dashboard() {
       </div>
 
       <p className="mt-6 text-center text-[11px] text-slate-600">
-        Private by design · data stays in this browser · {signed(stats.remaining)} MAD left this month
+        Private by design · synced to your secured cloud account · {signed(stats.remaining)} MAD left this month
       </p>
 
       <TransactionForm open={quickAdd} onClose={() => setQuickAdd(false)} />

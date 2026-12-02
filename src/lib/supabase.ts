@@ -13,6 +13,10 @@ export const supabase = createClient(url, publishableKey, {
     autoRefreshToken: true,
     detectSessionInUrl: true,
     storageKey: 'bilalfinance:auth',
+    // PKCE keeps the recovery token out of the URL hash, which is required by
+    // the HashRouter used for static hosting, and lets us show a dedicated
+    // "choose a new password" screen after the email link is opened.
+    flowType: 'pkce',
   },
   realtime: {
     params: { eventsPerSecond: 10 },

@@ -35,6 +35,7 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
   const [debtId, setDebtId] = useState('')
   const [goalId, setGoalId] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -47,11 +48,13 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
     setDebtId(edit?.debtId ?? defaultDebtId ?? data.debts.find((d) => d.status === 'active')?.id ?? '')
     setGoalId(edit?.goalId ?? defaultGoalId ?? '')
     setError('')
+    setSaving(false)
   }, [open, edit, defaultType, defaultDate, defaultDebtId, defaultGoalId, selectedMonth, data.debts])
 
   const categories = type === 'expense' ? data.settings.categories : type === 'income' ? ['Income'] : type === 'savings' ? ['Savings'] : ['Debt payment']
 
-  function submit() {
+  async function submit() {
+    if (saving) return
     const value = toNumber(amount)
     if (value <= 0) return setError('Enter an amount greater than 0.')
     if (!title.trim()) return setError('Add a short title.')
@@ -67,14 +70,21 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
       debtId: type === 'debt_payment' ? debtId : undefined,
       goalId: type === 'savings' ? goalId || undefined : undefined,
     }
-    if (edit) {
-      updateTransaction(edit.id, payload)
-      notify('Transaction updated')
-    } else {
-      addTransaction(payload)
-      notify('Transaction saved — dashboard updated')
+    setSaving(true)
+    setError('')
+    try {
+      // Success is only announced after Supabase confirms the write. On a
+      // failure the form stays open with every value still filled in.
+      const ok = edit ? await updateTransaction(edit.id, payload) : await addTransaction(payload)
+      if (!ok) {
+        setError('Not saved. Your entries are still here — check the error and retry.')
+        return
+      }
+      notify(edit ? 'Transaction updated' : 'Transaction saved — dashboard updated')
+      onClose()
+    } finally {
+      setSaving(false)
     }
-    onClose()
   }
 
   return (
@@ -156,8 +166,8 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
       {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
 
       <div className="mt-6 flex justify-end gap-2">
-        <button className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn-primary" onClick={submit}>{edit ? 'Save changes' : 'Add transaction'}</button>
+        <button className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+        <button className="btn-primary" onClick={submit} disabled={saving}>{saving ? 'Saving…' : edit ? 'Save changes' : 'Add transaction'}</button>
       </div>
     </Modal>
   )

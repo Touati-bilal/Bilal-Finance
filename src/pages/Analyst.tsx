@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlertTriangle, Bot, CheckCircle2, KeyRound, Loader2, LockKeyhole, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
 import { AI_SECTIONS, GEMINI_MODELS, buildPrompt, callGemini } from '../lib/ai'
+import { repairGeminiModel } from '../lib/gemini'
 import { getMonthStats, monthTransactions, totalDebtRemaining, totalAccumulatedSavings } from '../lib/finance'
 import { monthLabel } from '../lib/date'
 import { mad } from '../lib/format'
@@ -28,10 +29,15 @@ export function Analyst() {
     setLoading(true)
     setError('')
     try {
+      const model = repairGeminiModel(data.settings.geminiModel)
       const prompt = buildPrompt(data, selectedMonth)
-      const text = await callGemini(key, data.settings.geminiModel, prompt)
-      saveReport(selectedMonth, text, data.settings.geminiModel)
-      notify('Monthly analysis ready')
+      const text = await callGemini(key, model, prompt)
+      const saved = await saveReport(selectedMonth, text, model)
+      if (!saved) {
+        setError('Gemini returned an analysis, but it could not be saved to your account. The full error is shown in the sync banner.')
+        return
+      }
+      notify('Gemini analysis ready')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong while contacting Gemini.')
     } finally {
@@ -43,7 +49,7 @@ export function Analyst() {
     <>
       <PageHeader
         eyebrow="On-demand financial analysis"
-        title="AI Financial Analyst"
+        title="Gemini Financial Analyst"
         description={`A personal monthly report written from your actual records for ${monthLabel(selectedMonth)}. Nothing is sent until you press Analyze.`}
       />
 
@@ -77,12 +83,12 @@ export function Analyst() {
                 {!modelKnown && (
                   <input
                     className="input mt-2"
-                    placeholder="e.g. gemini-3.6-flash"
+                    placeholder="e.g. gemini-2.5-flash"
                     value={data.settings.geminiModel}
                     onChange={(e) => updateSettings({ geminiModel: e.target.value })}
                   />
                 )}
-                <p className="hint">Current supported models are pre-listed. You can use any other model available to your key.</p>
+                <p className="hint">Only Google Gemini model IDs are accepted. The pre-listed models are currently supported; you can also enter another Gemini ID available to your key.</p>
               </div>
               <button className="btn-primary w-full" onClick={analyze} disabled={loading || !hasKey}>
                 {loading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
@@ -151,7 +157,11 @@ export function Analyst() {
       <ConfirmDialog
         open={confirmClear}
         onClose={() => setConfirmClear(false)}
-        onConfirm={() => { clearReport(selectedMonth); notify('Saved report removed', 'info') }}
+        onConfirm={async () => {
+          const ok = await clearReport(selectedMonth)
+          if (ok) notify('Saved report removed', 'info')
+          return ok
+        }}
         title="Delete this report?"
         message={`The saved AI analysis for ${monthLabel(selectedMonth)} will be removed. Your financial records are not affected.`}
       />

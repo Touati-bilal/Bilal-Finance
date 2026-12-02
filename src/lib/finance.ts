@@ -1,6 +1,7 @@
 import type { AppData, BudgetItem, Debt, MonthRecord, SavingsGoal, Transaction } from '../types'
 import { START_MONTH, addMonthsToDate, monthKey, monthsBetween, shiftMonth, todayISO } from './date'
 import { clamp } from './format'
+import { DEFAULT_GEMINI_MODEL } from './gemini'
 
 export interface CategoryTotal {
   category: string
@@ -307,7 +308,7 @@ export function seedData(): AppData {
     ],
     defaultBudgetItems: defaultBudgetItems(),
     defaultSavingsGoal: 1000,
-    geminiModel: 'gemini-3.8-flash',
+    geminiModel: DEFAULT_GEMINI_MODEL,
     aiKeyStorage: 'local',
     aiApiKey: '',
   }

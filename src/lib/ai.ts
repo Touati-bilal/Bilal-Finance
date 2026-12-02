@@ -12,13 +12,13 @@ import {
   totalDebtRemaining,
 } from './finance'
 import { monthLabel } from './date'
+import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS, isGeminiModel, normalizeGeminiModelId, repairGeminiModel } from './gemini'
 
-/** Verified current Gemini API model IDs. Users can also enter any other supported ID in Settings. */
-export const GEMINI_MODELS = [
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (recommended)' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (cheapest)' },
-  { id: 'gemini-4-argon', label: 'Gemini 4 Argon (deepest analysis)' },
-]
+/**
+ * Re-exported for the Settings and Analyst screens so every part of the app
+ * reads the same Gemini-only catalogue.
+ */
+export { DEFAULT_GEMINI_MODEL, GEMINI_MODELS }
 
 export const AI_SECTIONS = [
   'Monthly overview',
@@ -119,7 +119,13 @@ export interface GeminiResult {
 
 export async function callGemini(apiKey: string, model: string, prompt: string, signal?: AbortSignal): Promise<string> {
   if (!apiKey.trim()) throw new Error('No Gemini API key is configured. Add one in Settings → AI.')
-  const safeModel = model.trim() || 'gemini-3.8-flash'
+  const requested = normalizeGeminiModelId(model)
+  if (requested && !isGeminiModel(requested)) {
+    throw new Error(
+      `"${model}" is not a Google Gemini model. Bilal Finance only supports Gemini models; pick one in Settings → AI.`,
+    )
+  }
+  const safeModel = requested || repairGeminiModel(model) || DEFAULT_GEMINI_MODEL
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`
   const response = await fetch(url, {
     method: 'POST',
@@ -159,7 +165,7 @@ function describeError(message: string, status: number): string {
   const lower = message.toLowerCase()
   if (status === 400 && lower.includes('api key')) return 'Invalid or missing API key. Check the key in Settings → AI.'
   if (status === 403) return 'Access denied. Check that the Gemini API is enabled for your key and that the model is available to you.'
-  if (status === 404) return 'Model not found. Choose another model in Settings → AI (e.g. gemini-3.8-flash).'
+  if (status === 404) return `Model not found. Choose another model in Settings → AI (for example ${DEFAULT_GEMINI_MODEL}).`
   if (status === 429) return 'Rate limit reached or free quota exhausted. Wait a moment or try a different model.'
   return message || `Gemini request failed (HTTP ${status}).`
 }

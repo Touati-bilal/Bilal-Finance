@@ -122,11 +122,11 @@ export function Transactions() {
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        onConfirm={() => {
-          if (deleting) {
-            deleteTransaction(deleting.id)
-            notify('Transaction deleted', 'info')
-          }
+        onConfirm={async () => {
+          if (!deleting) return false
+          const ok = await deleteTransaction(deleting.id)
+          if (ok) notify('Transaction deleted', 'info')
+          return ok
         }}
         title="Delete this transaction?"
         message={`“${deleting?.title ?? ''}” (${mad(deleting?.amount ?? 0)}) will be permanently removed. Your dashboard and monthly totals will recalculate immediately.`}
