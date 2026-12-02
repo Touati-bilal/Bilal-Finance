@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { AppData, Transaction } from '../types'
+import type { AppData, Debt, Transaction } from '../types'
 import {
+  activeDebts,
   budgetVsActual,
+  completedDebts,
+  debtCompletion,
   debtForecast,
   debtProgress,
   debtRemaining,
   getMonthStats,
   isValidBackup,
   monthComparison,
+  reconcileDebtStatuses,
   seedData,
   totalAccumulatedSavings,
   totalDebtRemaining,
@@ -22,6 +26,30 @@ function tx(data: AppData, t: Omit<Transaction, 'id' | 'createdAt'>): AppData {
       { ...t, id: `t${data.transactions.length + 1}`, createdAt: new Date().toISOString() },
     ],
   }
+}
+
+function debt(id: string, initialAmount: number): Debt {
+  return {
+    id,
+    name: id,
+    initialAmount,
+    monthlyPayment: 0,
+    startDate: '2027-01-01',
+    expectedEndDate: '',
+    creditor: '',
+    notes: '',
+    status: 'active',
+    completedAt: '',
+    createdAt: new Date(0).toISOString(),
+  }
+}
+
+function payment(debtId: string, amount: number, date: string) {
+  return { type: 'debt_payment' as const, title: debtId, amount, category: 'Debt payment', date, note: '', debtId }
+}
+
+function twoDebts(): AppData {
+  return { ...seedData(), debts: [debt('debt_a', 1000), debt('debt_b', 500)], transactions: [] }
 }
 
 describe('seeded baseline', () => {
@@ -116,6 +144,97 @@ describe('debts and goals', () => {
     expect(debtRemaining(data, data.debts[0])).toBe(0)
     expect(debtProgress(data, data.debts[0])).toBe(100)
     expect(debtForecast(data, data.debts[0]).months).toBe(0)
+  })
+})
+
+describe('automatic debt completion', () => {
+  it('keeps a debt active while payments are partial', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 400, '2027-01-05'))
+
+    data = reconcileDebtStatuses(data)
+    expect(debtCompletion(data, data.debts[0]).status).toBe('active')
+    expect(data.debts[0].completedAt ?? '').toBe('')
+    expect(activeDebts(data).map((d) => d.id)).toEqual(['debt_a', 'debt_b'])
+    expect(completedDebts(data)).toHaveLength(0)
+    expect(totalDebtRemaining(data)).toBe(1100)
+  })
+
+  it('completes exactly when confirmed payments reach the original amount', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 400, '2027-01-05'))
+    data = tx(data, payment('debt_a', 600, '2027-02-10'))
+
+    data = reconcileDebtStatuses(data)
+    const completed = data.debts.find((d) => d.id === 'debt_a')!
+    expect(completed.status).toBe('completed')
+    expect(completed.completedAt).toBe('2027-02-10')
+    expect(debtRemaining(data, completed)).toBe(0)
+    expect(activeDebts(data).map((d) => d.id)).toEqual(['debt_b'])
+    expect(completedDebts(data).map((d) => d.id)).toEqual(['debt_a'])
+    expect(totalDebtRemaining(data)).toBe(500)
+  })
+
+  it('never counts payments belonging to another debt', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 500, '2027-01-05'))
+    data = tx(data, payment('debt_b', 500, '2027-01-06'))
+
+    data = reconcileDebtStatuses(data)
+    expect(data.debts.find((d) => d.id === 'debt_a')?.status).toBe('active')
+    expect(data.debts.find((d) => d.id === 'debt_b')?.status).toBe('completed')
+    expect(totalDebtRemaining(data)).toBe(500)
+  })
+
+  it('records the threshold payment date, not a later overpayment date', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 400, '2027-01-05'))
+    data = tx(data, payment('debt_a', 600, '2027-02-10'))
+    data = tx(data, payment('debt_a', 500, '2027-03-15'))
+
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].completedAt).toBe('2027-02-10')
+  })
+
+  it('reactivates a completed debt when the crossing payment is deleted', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 400, '2027-01-05'))
+    data = tx(data, payment('debt_a', 600, '2027-02-10'))
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('completed')
+
+    data = { ...data, transactions: data.transactions.slice(0, 1) }
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('active')
+    expect(data.debts[0].completedAt ?? '').toBe('')
+    expect(totalDebtRemaining(data)).toBe(1100)
+  })
+
+  it('reactivates a completed debt when its payment is edited below the balance', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 1000, '2027-01-05'))
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('completed')
+
+    data = {
+      ...data,
+      transactions: data.transactions.map((t) => (t.id === 't1' ? { ...t, amount: 300 } : t)),
+    }
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('active')
+    expect(debtRemaining(data, data.debts[0])).toBe(700)
+  })
+
+  it('raises the balance and restores active status when the original amount is corrected', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 1000, '2027-01-05'))
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('completed')
+
+    data = { ...data, debts: data.debts.map((d) => (d.id === 'debt_a' ? { ...d, initialAmount: 1500 } : d)) }
+    data = reconcileDebtStatuses(data)
+    expect(data.debts[0].status).toBe('active')
+    expect(debtRemaining(data, data.debts[0])).toBe(500)
   })
 })
 

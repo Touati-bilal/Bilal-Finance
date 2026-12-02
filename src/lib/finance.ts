@@ -1,4 +1,4 @@
-import type { AppData, BudgetItem, Debt, MonthRecord, SavingsGoal, Transaction } from '../types'
+import type { AppData, BudgetItem, Debt, DebtStatus, MonthRecord, SavingsGoal, Transaction } from '../types'
 import { START_MONTH, addMonthsToDate, monthKey, monthsBetween, shiftMonth, todayISO } from './date'
 import { clamp } from './format'
 import { DEFAULT_GEMINI_MODEL } from './gemini'
@@ -131,10 +131,63 @@ export function debtProgress(data: AppData, debt: Debt): number {
   return clamp((debtPaid(data, debt) / debt.initialAmount) * 100, 0, 100)
 }
 
+export interface DebtCompletion {
+  status: DebtStatus
+  /** Empty while active; otherwise the date the balance was fully paid. */
+  completedAt: string
+}
+
+/**
+ * Derives completion from the ledger, independently for each debt. Only
+ * payments whose debtId matches this debt are counted, so a payment for a
+ * different debt can never change this balance. The completion date is the
+ * date of the payment that makes confirmed payments reach the original amount
+ * (payments are walked in chronological order, so later overpayments do not
+ * move the date forward).
+ */
+export function debtCompletion(data: AppData, debt: Debt): DebtCompletion {
+  if (debt.initialAmount <= 0) return { status: 'active', completedAt: '' }
+  const payments = debtPaymentsFor(data, debt.id)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
+  let paid = 0
+  for (const payment of payments) {
+    paid += payment.amount
+    if (paid >= debt.initialAmount) {
+      return { status: 'completed', completedAt: payment.date }
+    }
+  }
+  return { status: 'active', completedAt: '' }
+}
+
+/**
+ * Recalculates every debt from its own payment history. Runs after every
+ * mutation and every load, so adding, editing or deleting a payment both
+ * completes a fully paid debt and reopens one whose balance became positive.
+ */
+export function reconcileDebtStatuses(data: AppData): AppData {
+  let changed = false
+  const debts = data.debts.map((debt) => {
+    const completion = debtCompletion(data, debt)
+    if (debt.status === completion.status && (debt.completedAt ?? '') === completion.completedAt) {
+      return debt
+    }
+    changed = true
+    return { ...debt, status: completion.status, completedAt: completion.completedAt }
+  })
+  return changed ? { ...data, debts } : data
+}
+
+export function activeDebts(data: AppData): Debt[] {
+  return data.debts.filter((debt) => debt.status === 'active')
+}
+
+export function completedDebts(data: AppData): Debt[] {
+  return data.debts.filter((debt) => debt.status === 'completed')
+}
+
 export function totalDebtRemaining(data: AppData): number {
-  return data.debts
-    .filter((d) => d.status === 'active')
-    .reduce((sum, debt) => sum + debtRemaining(data, debt), 0)
+  return activeDebts(data).reduce((sum, debt) => sum + debtRemaining(data, debt), 0)
 }
 
 export interface DebtForecast {

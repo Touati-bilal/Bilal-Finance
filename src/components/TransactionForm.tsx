@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Landmark, PiggyBank, Receipt } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
 import type { Transaction, TxType } from '../types'
@@ -36,6 +36,9 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
   const [goalId, setGoalId] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  // A ref guards against a second click arriving before the disabled state is
+  // painted. Without it a fast double tap could record a repayment twice.
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -49,12 +52,16 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
     setGoalId(edit?.goalId ?? defaultGoalId ?? '')
     setError('')
     setSaving(false)
+    submittingRef.current = false
   }, [open, edit, defaultType, defaultDate, defaultDebtId, defaultGoalId, selectedMonth, data.debts])
 
   const categories = type === 'expense' ? data.settings.categories : type === 'income' ? ['Income'] : type === 'savings' ? ['Savings'] : ['Debt payment']
+  // Only active debts are offered, plus the debt this payment is already linked
+  // to when correcting an older payment on a completed debt.
+  const selectableDebts = data.debts.filter((d) => d.status === 'active' || d.id === debtId)
 
   async function submit() {
-    if (saving) return
+    if (saving || submittingRef.current) return
     const value = toNumber(amount)
     if (value <= 0) return setError('Enter an amount greater than 0.')
     if (!title.trim()) return setError('Add a short title.')
@@ -70,6 +77,7 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
       debtId: type === 'debt_payment' ? debtId : undefined,
       goalId: type === 'savings' ? goalId || undefined : undefined,
     }
+    submittingRef.current = true
     setSaving(true)
     setError('')
     try {
@@ -83,6 +91,7 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
       notify(edit ? 'Transaction updated' : 'Transaction saved — dashboard updated')
       onClose()
     } finally {
+      submittingRef.current = false
       setSaving(false)
     }
   }
@@ -133,7 +142,7 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
           {type === 'debt_payment' ? (
             <select className="input" value={debtId} onChange={(e) => setDebtId(e.target.value)}>
               <option value="">Select debt…</option>
-              {data.debts.map((d) => (
+              {selectableDebts.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </select>
@@ -158,7 +167,7 @@ export function TransactionForm({ open, onClose, edit, defaultType = 'expense', 
       </div>
 
       {type === 'debt_payment' && (
-        <p className="hint">Payments reduce the selected debt automatically. They are never counted as expenses.</p>
+        <p className="hint">Payments reduce the selected debt automatically and are never counted as expenses. When confirmed payments reach the starting balance, the debt is marked Completed.</p>
       )}
       {type === 'savings' && (
         <p className="hint">Savings are tracked separately and never reset when a new month starts.</p>

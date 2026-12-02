@@ -34,7 +34,10 @@ export interface Debt {
   expectedEndDate: string
   creditor: string
   notes: string
+  /** Derived from confirmed payments. Never set manually. */
   status: DebtStatus
+  /** YYYY-MM-DD of the payment that made total paid reach the original amount. */
+  completedAt?: string
   createdAt: string
 }
 

@@ -139,6 +139,7 @@ export function rowToDebt(row: Row): Debt {
     creditor: str(row.creditor),
     notes: str(row.notes),
     status: row.status === 'completed' ? 'completed' : 'active',
+    completedAt: str(row.completed_at),
     createdAt: iso(row.created_at, new Date(0).toISOString()),
   }
 }
@@ -267,6 +268,7 @@ export function debtToRow(debt: Debt, userId: string, now = new Date().toISOStri
     creditor: debt.creditor,
     notes: debt.notes,
     status: debt.status,
+    completed_at: dateOrNull(debt.completedAt),
     created_at: debt.createdAt || now,
   }
 }

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppData, Debt, MonthRecord, SavingsGoal, Settings, Transaction } from '../types'
 import { defaultMonthKey } from '../lib/date'
-import { emptyMonthRecord } from '../lib/finance'
+import { emptyMonthRecord, reconcileDebtStatuses } from '../lib/finance'
 import {
   getLocalOwner,
   hasPreCloudBackup,
@@ -327,12 +327,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // A missing settings row is repaired with this device's settings.
       if (!snapshot.hasSettings) await cloud.pushAll({ ...base, settings: local.settings })
 
+      // Recompute completion from the loaded ledger. Keep the raw cloud copy as
+      // the sync base, so a legacy row whose saved status disagrees with its
+      // payments is corrected and uploaded by the debounced save.
+      const reconciled = reconcileDebtStatuses(merged)
       lastSyncedRef.current = merged
-      dataRef.current = merged
+      dataRef.current = reconciled
       persist(merged)
       hydratedRef.current = true
-      setData(merged)
-      setSyncStatus('saved')
+      setData(reconciled)
+      setSyncStatus(cloudDataEqual(merged, reconciled) ? 'saved' : 'saving')
       if (localHasSomethingToKeep) {
         notify(
           'Cloud data loaded. This device’s previous local data is kept as a backup you can merge from Settings.',
@@ -412,12 +416,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ...remote,
           settings: { ...remote.settings, aiApiKey: before.settings.aiApiKey, aiKeyStorage: before.settings.aiKeyStorage },
         }
+        const reconciled = reconcileDebtStatuses(merged)
         lastSyncedRef.current = merged
-        dataRef.current = merged
+        dataRef.current = reconciled
         if (user?.id) saveLastSynced(user.id, merged)
         hydratedRef.current = true
-        setData(merged)
-        setSyncStatus('saved')
+        setData(reconciled)
+        setSyncStatus(cloudDataEqual(merged, reconciled) ? 'saved' : 'saving')
         setSyncError('')
         lastErrorRef.current = ''
         if (!silent) notify('Refreshed from the cloud.', 'info')
@@ -570,7 +575,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return Promise.resolve(false)
       }
       const base = pendingTargetRef.current ?? dataRef.current
-      const next = updater(base)
+      // Debt completion is derived from the ledger and must be recalculated in
+      // the same snapshot as every transaction / debt change, so the status
+      // and completion date are included in the confirmed Supabase write.
+      const next = reconcileDebtStatuses(updater(base))
       pendingTargetRef.current = next
       failedTargetRef.current = null
       // Show the change immediately. Forms still decide when to close or show

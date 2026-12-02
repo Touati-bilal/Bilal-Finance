@@ -1,5 +1,5 @@
 import type { AppData } from '../types'
-import { emptyMonthRecord, isValidBackup, seedData } from './finance'
+import { emptyMonthRecord, isValidBackup, reconcileDebtStatuses, seedData } from './finance'
 import { START_MONTH } from './date'
 import { repairGeminiModel } from './gemini'
 
@@ -132,7 +132,7 @@ export function normalizeData(raw: AppData): AppData {
   settings.geminiModel = repairGeminiModel(settings.geminiModel)
   const months = Array.isArray(raw.months) ? [...raw.months] : []
   if (!months.some((m) => m.key === START_MONTH)) months.push(emptyMonthRecord(START_MONTH, { settings }))
-  return {
+  return reconcileDebtStatuses({
     version: 1,
     settings,
     months,
@@ -140,7 +140,7 @@ export function normalizeData(raw: AppData): AppData {
     debts: Array.isArray(raw.debts) ? raw.debts : [],
     goals: Array.isArray(raw.goals) ? raw.goals : [],
     reports: raw.reports && typeof raw.reports === 'object' ? raw.reports : {},
-  }
+  })
 }
 
 export function loadSessionKey(): string {
