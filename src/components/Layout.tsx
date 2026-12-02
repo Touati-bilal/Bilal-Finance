@@ -95,7 +95,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const stats = getMonthStats(data, selectedMonth)
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen w-full">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-white/[0.07] bg-ink-900/80 backdrop-blur-xl lg:flex">
         <div className="px-6 py-6"><Brand /></div>
@@ -145,9 +145,9 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main column */}
-      <div className="lg:pl-[248px]">
+      <div className="w-full lg:pl-[248px]">
         <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-ink-950/85 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-7 lg:px-9">
+          <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-7 lg:px-9">
             <div className="min-w-0 lg:hidden"><Brand compact /></div>
             <div className="flex min-w-0 flex-1 items-center justify-end gap-2 lg:justify-between">
               <div className="hidden items-center gap-2 lg:flex">
@@ -173,7 +173,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1440px] px-4 pb-28 pt-6 sm:px-7 lg:px-9 lg:pb-14">
+        <main className="mx-auto w-full max-w-[1440px] px-4 pb-28 pt-4 sm:px-7 sm:pt-6 lg:px-9 lg:pb-14">
           <div key={location.pathname} className="animate-fade">{children}</div>
         </main>
       </div>
