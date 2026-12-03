@@ -101,7 +101,7 @@ export function Reports() {
               <EmptyState
                 icon={<Sparkles size={22} />}
                 title="No report yet"
-                description="Groq is configured on the server. Analyze this month on demand from the analyst page."
+                description="Configure your Groq key in Settings, then analyze this month on demand from the analyst page."
               />
             )}
             <Link to="/analyst" className="btn-primary"><Sparkles size={15} /> Open AI analyst</Link>

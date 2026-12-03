@@ -5,16 +5,20 @@ import {
   DatabaseBackup,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileJson,
   KeyRound,
   Loader2,
   Pencil,
   Plus,
   RotateCcw,
+  Save,
   Settings2,
   ShieldCheck,
   Trash2,
   Upload,
+  Zap,
 } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
 import { useAuth } from '../context/AuthContext'
@@ -22,7 +26,17 @@ import { Cloud, CloudUpload, LogOut, RefreshCw } from 'lucide-react'
 import type { AppData, BudgetItem } from '../types'
 import { isValidBackup, getMonthStats } from '../lib/finance'
 import { normalizeData } from '../lib/storage'
-import { AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL, getAIConfigStatus } from '../lib/ai'
+import {
+  AI_PROVIDER,
+  AIConfigError,
+  GROQ_MODEL,
+  GROQ_MODEL_LABEL,
+  clearGroqKey,
+  getAIConfigStatus,
+  saveGroqKey,
+  testGroqConnection,
+  type AIConfigSource,
+} from '../lib/ai'
 import { mad, num, toNumber, uid } from '../lib/format'
 import { Card, CardHeader, ConfirmDialog, Field, Modal, PageHeader } from '../components/Primitives'
 
@@ -45,8 +59,15 @@ export function SettingsPage() {
   const { user, signOut, status } = useAuth()
   const [migrating, setMigrating] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const [aiStatus, setAiStatus] = useState<'checking' | 'ready' | 'missing' | 'unknown'>('checking')
+  const [aiStatus, setAiStatus] = useState<
+    'checking' | 'ready' | 'missing' | 'unverified' | 'testing' | 'invalid' | 'failed' | 'unknown'
+  >('checking')
   const [aiError, setAiError] = useState('')
+  const [aiSource, setAiSource] = useState<AIConfigSource>(null)
+  const [aiVerified, setAiVerified] = useState(false)
+  const [apiKey, setApiKey] = useState('')
+  const [showApiKey, setShowApiKey] = useState(false)
+  const [aiBusy, setAiBusy] = useState<'save' | 'test' | 'clear' | null>(null)
   const [newCategory, setNewCategory] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -65,13 +86,15 @@ export function SettingsPage() {
     getAIConfigStatus()
       .then((status) => {
         if (!active) return
-        setAiStatus(status.configured ? 'ready' : 'missing')
+        setAiSource(status.source)
+        setAiVerified(false)
+        setAiStatus(status.configured ? (status.source === 'session' ? 'unverified' : 'ready') : 'missing')
         setAiError('')
       })
       .catch((err: unknown) => {
         if (!active) return
         setAiStatus('unknown')
-        setAiError(err instanceof Error ? err.message : 'Could not read the server configuration.')
+        setAiError(err instanceof Error ? err.message : 'Could not read the AI configuration.')
       })
     return () => {
       active = false
@@ -135,6 +158,81 @@ export function SettingsPage() {
     }
   }
 
+  async function saveAIKey() {
+    if (aiBusy) return
+    const value = apiKey.trim()
+    if (!value) {
+      setAiStatus('invalid')
+      setAiError('Enter your Groq API key first.')
+      return
+    }
+    setAiBusy('save')
+    setAiError('')
+    try {
+      const status = await saveGroqKey(value)
+      setAiSource(status.source)
+      setAiVerified(false)
+      setAiStatus('unverified')
+      setApiKey('')
+      setShowApiKey(false)
+      notify('Groq key saved for this browser session')
+    } catch (err) {
+      const error = err instanceof AIConfigError ? err : null
+      setAiStatus(error?.code === 'invalid_format' ? 'invalid' : 'failed')
+      setAiError(err instanceof Error ? err.message : 'Could not save the Groq API key.')
+    } finally {
+      setAiBusy(null)
+    }
+  }
+
+  async function testAIKey() {
+    if (aiBusy) return
+    setAiBusy('test')
+    setAiStatus('testing')
+    setAiError('')
+    try {
+      const result = await testGroqConnection()
+      setAiSource(result.source)
+      setAiVerified(true)
+      setAiStatus('ready')
+      notify('Groq connection verified')
+    } catch (err) {
+      const error = err instanceof AIConfigError ? err : null
+      setAiVerified(false)
+      if (error?.code === 'not_configured') {
+        setAiSource(null)
+        setAiStatus('missing')
+      } else if (error?.code === 'invalid_key') {
+        setAiStatus('invalid')
+      } else {
+        setAiStatus('failed')
+      }
+      setAiError(err instanceof Error ? err.message : 'Could not test the Groq connection.')
+    } finally {
+      setAiBusy(null)
+    }
+  }
+
+  async function clearAIKey() {
+    if (aiBusy) return
+    setAiBusy('clear')
+    setAiError('')
+    try {
+      const status = await clearGroqKey()
+      setAiSource(status.source)
+      setAiVerified(false)
+      setAiStatus(status.configured ? (status.source === 'server' ? 'ready' : 'unverified') : 'missing')
+      setApiKey('')
+      setShowApiKey(false)
+      notify(status.configured ? 'Session key cleared — server fallback is still active' : 'Groq API key cleared')
+    } catch (err) {
+      setAiStatus('failed')
+      setAiError(err instanceof Error ? err.message : 'Could not clear the Groq API key.')
+    } finally {
+      setAiBusy(null)
+    }
+  }
+
   async function renameSelectedCategory() {
     if (savingPreference) return
     const to = renameValue.trim()
@@ -150,6 +248,43 @@ export function SettingsPage() {
       setSavingPreference(false)
     }
   }
+
+  const aiStatusLabel =
+    aiStatus === 'checking'
+      ? 'Checking…'
+      : aiStatus === 'testing'
+        ? 'Testing connection…'
+        : aiStatus === 'missing'
+          ? 'Not configured'
+          : aiStatus === 'unverified'
+            ? 'Saved — test connection'
+            : aiStatus === 'invalid'
+              ? 'Invalid API key'
+              : aiStatus === 'failed'
+                ? 'Connection failed'
+                : aiStatus === 'unknown'
+                  ? 'Unavailable'
+                  : aiVerified
+                    ? 'Connected'
+                    : 'Configured'
+
+  const aiStatusTone =
+    aiStatus === 'ready'
+      ? 'text-emerald-400'
+      : aiStatus === 'invalid' || aiStatus === 'failed'
+        ? 'text-red-400'
+        : aiStatus === 'missing'
+          ? 'text-amber-300'
+          : aiStatus === 'unverified'
+            ? 'text-sky-300'
+            : 'text-slate-300'
+
+  const aiSourceText =
+    aiSource === 'session'
+      ? 'Session cookie active in this browser.'
+      : aiSource === 'server'
+        ? 'Using the deployment-wide GROQ_API_KEY fallback.'
+        : 'No key is active.'
 
   return (
     <>
@@ -208,7 +343,7 @@ export function SettingsPage() {
             </div>
           )}
           <p className="text-xs leading-relaxed text-slate-500">
-            Financial records are stored in Supabase and protected by Row Level Security. The Groq API key is never stored in the cloud or in this browser.
+            Financial records are stored in Supabase and protected by Row Level Security. The Groq API key is kept only in a session cookie for this browser or in the server environment — never in Supabase.
           </p>
         </div>
       </Card>
@@ -233,7 +368,7 @@ export function SettingsPage() {
         </Card>
 
         <Card className="min-w-0">
-          <CardHeader title="AI configuration" subtitle="Secure Groq provider · server-side key" icon={<KeyRound size={16} />} />
+          <CardHeader title="AI configuration" subtitle="Groq provider · manage your own key" icon={<KeyRound size={16} />} />
           <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
             <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -249,43 +384,118 @@ export function SettingsPage() {
 
             <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-xs text-slate-400">
-                  {aiStatus === 'checking' ? (
+                <span className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
+                  {aiStatus === 'checking' || aiStatus === 'testing' ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : aiStatus === 'ready' ? (
-                    <CheckCircle2 size={15} className="text-emerald-400" />
+                    <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+                  ) : aiStatus === 'unverified' ? (
+                    <KeyRound size={15} className="shrink-0 text-sky-300" />
                   ) : (
-                    <AlertTriangle size={15} className={aiStatus === 'missing' ? 'text-amber-400' : 'text-slate-400'} />
+                    <AlertTriangle
+                      size={15}
+                      className={
+                        aiStatus === 'missing'
+                          ? 'shrink-0 text-amber-400'
+                          : aiStatus === 'invalid' || aiStatus === 'failed'
+                            ? 'shrink-0 text-red-400'
+                            : 'shrink-0 text-slate-400'
+                      }
+                    />
                   )}
-                  Server API key
+                  <span className="break-words">API key</span>
                 </span>
-                <span className={`text-xs font-medium ${aiStatus === 'ready' ? 'text-emerald-400' : aiStatus === 'missing' ? 'text-amber-300' : 'text-slate-400'}`}>
-                  {aiStatus === 'checking' ? 'Checking…' : aiStatus === 'ready' ? 'Configured' : aiStatus === 'missing' ? 'Not configured' : 'Unavailable'}
-                </span>
+                <span className={`shrink-0 text-xs font-medium ${aiStatusTone}`}>{aiStatusLabel}</span>
               </div>
-              {aiStatus === 'missing' && (
+              <p className="mt-2 break-words text-[11px] leading-relaxed text-slate-500">{aiSourceText}</p>
+              {aiError ? (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-red-300">{aiError}</p>
+              ) : aiStatus === 'missing' ? (
                 <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-200/80">
-                  Add <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> to this Vercel project, then redeploy.
+                  Paste your Groq key below and save it for this browser session.
                 </p>
-              )}
-              {aiStatus === 'unknown' && (
-                <p className="mt-2 break-words text-[11px] leading-relaxed text-slate-500">{aiError}</p>
-              )}
+              ) : aiStatus === 'unverified' ? (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-sky-200/80">
+                  Saved. Run Test connection to verify the key with Groq.
+                </p>
+              ) : aiStatus === 'ready' ? (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-emerald-200/80">
+                  {aiVerified
+                    ? 'Groq accepted the key and the fixed model is available.'
+                    : 'A key is available. Run Test connection to verify it.'}
+                </p>
+              ) : null}
             </div>
 
-            <div className="space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">
-              <p className="font-semibold text-slate-200">How to configure</p>
-              <ol className="list-decimal space-y-1.5 pl-4">
-                <li>Create a key at <a className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys <ExternalLink size={12} /></a></li>
-                <li>Open Vercel → this project → Settings → Environment Variables.</li>
-                <li>Add <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> for Production, Preview and Development.</li>
-                <li>Redeploy the project. The status above will change to Configured.</li>
-              </ol>
+            <div>
+              <label htmlFor="groq-api-key" className="label">Enter your Groq API key</label>
+              <div className="relative">
+                <input
+                  id="groq-api-key"
+                  className="input pr-12"
+                  type={showApiKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="gsk_..."
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-500 transition hover:bg-white/5 hover:text-slate-200"
+                  onClick={() => setShowApiKey((value) => !value)}
+                  aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                  title={showApiKey ? 'Hide API key' : 'Show API key'}
+                >
+                  {showApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              <p className="hint">The key is sent over HTTPS to this app's server route. Save it, then test the connection.</p>
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <button className="btn-primary" onClick={saveAIKey} disabled={!!aiBusy || !apiKey.trim()}>
+                  {aiBusy === 'save' ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  {aiBusy === 'save' ? 'Saving…' : 'Save API key'}
+                </button>
+                <button className="btn-secondary" onClick={testAIKey} disabled={!!aiBusy || !aiSource}>
+                  {aiBusy === 'test' ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+                  {aiBusy === 'test' ? 'Testing…' : 'Test connection'}
+                </button>
+                <button className="btn-danger border border-red-500/20" onClick={clearAIKey} disabled={!!aiBusy || aiSource !== 'session'}>
+                  <Trash2 size={15} /> Clear API key
+                </button>
+              </div>
             </div>
 
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-emerald-200/80">
-              <ShieldCheck size={14} className="mb-1.5 inline" /> The key is read only by the serverless route. It is never exposed in frontend JavaScript, browser storage or the database. Financial data is sent to Groq only when you click Analyze.
+              <ShieldCheck size={14} className="mb-1.5 inline" />{' '}
+              <strong className="font-semibold text-emerald-200">Session-only storage.</strong> The key is kept in a Secure,
+              HttpOnly session cookie for this browser. It is never written to Supabase, localStorage, URLs or logs, and the
+              server keeps no copy. It normally clears when the browser session ends.
             </div>
+
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3 text-xs leading-relaxed text-amber-200/80">
+              <AlertTriangle size={14} className="mb-1.5 inline" />{' '}
+              <strong className="font-semibold text-amber-200">Cross-device limit.</strong> This project has no encrypted
+              server-side secret store, so the key does not sync between your phone and PC. Enter it once per browser session
+              on each device. A deployment-wide <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> still works as a
+              fallback.
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Create a key at{' '}
+              <a
+                className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300"
+                href="https://console.groq.com/keys"
+                target="_blank"
+                rel="noreferrer"
+              >
+                console.groq.com/keys <ExternalLink size={12} />
+              </a>
+              . The model is fixed to <code className="break-all rounded bg-white/5 px-1">{GROQ_MODEL}</code>.
+            </p>
           </div>
         </Card>
       </div>

@@ -12,7 +12,7 @@ import {
   totalDebtRemaining,
 } from './finance'
 import { monthLabel } from './date'
-import { AI_ENDPOINT, AI_MODELS, AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL } from './groq'
+import { AI_ENDPOINT, AI_KEY_ENDPOINT, AI_MODELS, AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL } from './groq'
 
 /**
  * Re-exported for the Settings and Analyst screens so every part of the app
@@ -113,47 +113,146 @@ function getMonthNotes(data: AppData, month: string) {
   }
 }
 
+export type AIConfigSource = 'session' | 'server' | null
+
 export interface AIConfigStatus {
   configured: boolean
+  source: AIConfigSource
   provider: string
   model: string
 }
 
-/**
- * Reads the server-side Groq configuration. The key itself is never returned.
- */
-export async function getAIConfigStatus(signal?: AbortSignal): Promise<AIConfigStatus> {
-  const response = await fetch(AI_ENDPOINT, { method: 'GET', headers: { Accept: 'application/json' }, signal })
-  if (!response.ok) throw new Error(`Could not read the AI configuration (HTTP ${response.status}).`)
-  const json: unknown = await response.json().catch(() => null)
+export interface AIConnectionTest {
+  connected: true
+  source: AIConfigSource
+  provider: string
+  model: string
+}
+
+export class AIConfigError extends Error {
+  readonly code: string
+  readonly status: number
+
+  constructor(message: string, code: string, status: number) {
+    super(message)
+    this.name = 'AIConfigError'
+    this.code = code
+    this.status = status
+  }
+}
+
+function parseSource(value: unknown): AIConfigSource {
+  return value === 'session' || value === 'server' ? value : null
+}
+
+function parseConfig(json: unknown): AIConfigStatus {
   if (!json || typeof json !== 'object') throw new Error('The AI configuration response was not valid.')
-  const value = json as Partial<AIConfigStatus>
+  const value = json as Record<string, unknown>
   return {
     configured: value.configured === true,
+    source: parseSource(value.source),
     provider: typeof value.provider === 'string' ? value.provider : AI_PROVIDER,
     model: typeof value.model === 'string' ? value.model : GROQ_MODEL,
   }
 }
 
+function errorFromResponse(json: unknown, response: Response): AIConfigError {
+  const value = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
+  const message =
+    typeof value.error === 'string' && value.error.trim()
+      ? value.error
+      : `Groq request failed (HTTP ${response.status}).`
+  return new AIConfigError(message, typeof value.code === 'string' ? value.code : 'request_failed', response.status)
+}
+
 /**
- * Sends the prompt to our own serverless route. Groq's API key stays on the
- * server; the browser never sees or transmits it.
+ * Reads which Groq key is active. The key itself is never returned.
+ */
+export async function getAIConfigStatus(signal?: AbortSignal): Promise<AIConfigStatus> {
+  const response = await fetch(AI_ENDPOINT, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    signal,
+  })
+  if (!response.ok) throw new Error(`Could not read the AI configuration (HTTP ${response.status}).`)
+  return parseConfig(await response.json().catch(() => null))
+}
+
+/**
+ * Saves the key in a Secure, HttpOnly session cookie. The browser sends it over
+ * HTTPS but JavaScript can never read it back.
+ */
+export async function saveGroqKey(apiKey: string): Promise<AIConfigStatus> {
+  const response = await fetch(AI_KEY_ENDPOINT, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ apiKey }),
+  })
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw errorFromResponse(json, response)
+  return parseConfig(json)
+}
+
+/** Validates the saved key against Groq without spending completion tokens. */
+export async function testGroqConnection(): Promise<AIConnectionTest> {
+  const response = await fetch(AI_KEY_ENDPOINT, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ action: 'test' }),
+  })
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw errorFromResponse(json, response)
+  const value = json && typeof json === 'object' ? (json as Record<string, unknown>) : {}
+  if (value.ok !== true) throw new AIConfigError('Groq did not confirm the connection.', 'request_failed', response.status)
+  return {
+    connected: true,
+    source: parseSource(value.source),
+    provider: typeof value.provider === 'string' ? value.provider : AI_PROVIDER,
+    model: typeof value.model === 'string' ? value.model : GROQ_MODEL,
+  }
+}
+
+export async function clearGroqKey(): Promise<AIConfigStatus> {
+  const response = await fetch(AI_KEY_ENDPOINT, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  })
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw errorFromResponse(json, response)
+  return parseConfig(json)
+}
+
+/** Clears the browser-session key on sign-out; never blocks sign-out. */
+export async function clearGroqSessionKey(): Promise<void> {
+  try {
+    await fetch(AI_KEY_ENDPOINT, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    /* Sign-out must continue even if the key cookie cannot be cleared. */
+  }
+}
+
+/**
+ * Sends the prompt to our own serverless route. Groq's API key stays in the
+ * HttpOnly cookie or server environment; frontend JavaScript never reads it.
  */
 export async function callGroq(prompt: string, signal?: AbortSignal): Promise<string> {
   const response = await fetch(AI_ENDPOINT, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ prompt }),
     signal,
   })
   const json: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
-    const message =
-      json && typeof json === 'object' && 'error' in json && typeof json.error === 'string'
-        ? json.error
-        : `Groq request failed (HTTP ${response.status}).`
-    throw new Error(message)
-  }
+  if (!response.ok) throw errorFromResponse(json, response)
   const text =
     json && typeof json === 'object' && 'text' in json && typeof (json as { text: unknown }).text === 'string'
       ? (json as { text: string }).text.trim()

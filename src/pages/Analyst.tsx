@@ -10,6 +10,7 @@ import {
   buildPrompt,
   callGroq,
   getAIConfigStatus,
+  type AIConfigSource,
 } from '../lib/ai'
 import { getMonthStats, monthTransactions, totalDebtRemaining, totalAccumulatedSavings } from '../lib/finance'
 import { monthLabel } from '../lib/date'
@@ -24,6 +25,7 @@ export function Analyst() {
   const [error, setError] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
   const [server, setServer] = useState<ServerState>('checking')
+  const [serverSource, setServerSource] = useState<AIConfigSource>(null)
   const [serverError, setServerError] = useState('')
   const report = data.reports[selectedMonth]
   const stats = getMonthStats(data, selectedMonth)
@@ -32,7 +34,10 @@ export function Analyst() {
   useEffect(() => {
     const controller = new AbortController()
     getAIConfigStatus(controller.signal)
-      .then((status) => setServer(status.configured ? 'ready' : 'missing'))
+      .then((status) => {
+        setServerSource(status.source)
+        setServer(status.configured ? 'ready' : 'missing')
+      })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         setServer('unknown')
@@ -94,16 +99,22 @@ export function Analyst() {
                     ) : (
                       <AlertTriangle size={16} className={server === 'missing' ? 'text-amber-400' : 'text-slate-400'} />
                     )}
-                    Server API key
+                    API key
                   </div>
                   {server === 'checking' && <Badge tone="neutral">Checking…</Badge>}
-                  {server === 'ready' && <Badge tone="positive">Configured</Badge>}
+                  {server === 'ready' && (
+                    <Badge tone="positive">{serverSource === 'session' ? 'Session key' : 'Server key'}</Badge>
+                  )}
                   {server === 'missing' && <Badge tone="warning">Missing</Badge>}
                   {server === 'unknown' && <Badge tone="neutral">Unavailable</Badge>}
                 </div>
                 {server === 'missing' && (
-                  <p className="mt-2 text-[11px] leading-relaxed text-amber-200/80">
-                    Add <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> in Vercel → Project Settings → Environment Variables, then redeploy.
+                  <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-200/80">
+                    Add your Groq API key in{' '}
+                    <Link to="/settings" className="font-semibold text-emerald-400 hover:text-emerald-300">
+                      Settings → AI configuration
+                    </Link>
+                    , save it and test the connection.
                   </p>
                 )}
                 {server === 'unknown' && (
@@ -130,14 +141,14 @@ export function Analyst() {
               <div className="flex flex-wrap justify-between gap-2"><span>Income / expenses / savings</span><span className="min-w-0 break-words text-right font-semibold text-slate-200">{mad(stats.income)} / {mad(stats.expenses)} / {mad(stats.savings)}</span></div>
               <div className="flex flex-wrap justify-between gap-2"><span>Debt & savings totals</span><span className="min-w-0 break-words text-right font-semibold text-slate-200">{mad(totalDebtRemaining(data))} / {mad(totalAccumulatedSavings(data))}</span></div>
               <div className="flex flex-wrap justify-between gap-2"><span>Your monthly notes</span><span className="font-semibold text-slate-200">Included if written</span></div>
-              <p className="hint">Your financial data is sent to our secure server route, which calls Groq with the server-side key. Nothing is sent until you click Analyze.</p>
+              <p className="hint">Your financial data is sent to our secure server route, which calls Groq with the key configured in Settings. Nothing is sent until you click Analyze.</p>
             </div>
           </Card>
 
           <Card>
             <CardHeader title="Privacy note" icon={<LockKeyhole size={16} />} />
             <p className="break-words px-4 py-4 text-xs leading-relaxed text-slate-400 sm:px-5">
-              The Groq API key lives only in the Vercel server environment. It is never included in the frontend JavaScript bundle, browser storage or the database, and it is only used when you request an analysis.
+              The Groq API key is kept only in a Secure, HttpOnly session cookie for this browser or in the server environment. It is never written to Supabase, localStorage, URLs or logs, and it is only used when you request an analysis.
             </p>
           </Card>
         </div>
@@ -164,7 +175,7 @@ export function Analyst() {
               </div>
               <h3 className="text-sm font-semibold text-slate-200">Your Groq analyst is ready</h3>
               <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-500">
-                Configure the server key, then click Analyze. The report covers overview, spending, good and bad decisions, patterns, savings, debt, recommendations, a score out of 100 and a conclusion.
+                Configure your key in Settings, then click Analyze. The report covers overview, spending, good and bad decisions, patterns, savings, debt, recommendations, a score out of 100 and a conclusion.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-1.5">
                 {AI_SECTIONS.map((s) => <span key={s} className="chip !text-[10px]">{s}</span>)}

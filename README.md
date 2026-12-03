@@ -2,7 +2,7 @@
 
 [![GitHub repository](https://img.shields.io/badge/GitHub-Touati--bilal%2FBilal--Finance-181717?logo=github)](https://github.com/Touati-bilal/Bilal-Finance)
 [![Live app on Vercel](https://img.shields.io/badge/Vercel-Live-000000?logo=vercel)](https://bilal-finance.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-9%20passing-10b981)](https://github.com/Touati-bilal/Bilal-Finance/blob/main/src/lib/finance.test.ts)
+[![Tests](https://img.shields.io/badge/tests-34%20passing-10b981)](https://github.com/Touati-bilal/Bilal-Finance/blob/main/src/lib/finance.test.ts)
 
 A private, multi-device personal finance app for tracking every dirham from **December 2026** onward. Built with React + TypeScript + Vite + Tailwind CSS, with Supabase authentication and PostgreSQL persistence. The app stays usable offline and syncs each change to your own cloud account.
 
@@ -17,7 +17,7 @@ A private, multi-device personal finance app for tracking every dirham from **De
 - **Budget** — planned values (ChatGPT 70, Abolmo 50, Spotify 23, Mimi 150, Club/Gym 150, Bus 75, Kaffe 150, Capsole 100 = 768 MAD; savings target 1,000 MAD; expected personal money 432 MAD) compared against actual spending by category. Fully editable per month and as defaults.
 - **Reports & charts** — spending trend, category breakdown, savings growth, debt reduction, income vs expenses, budget vs actual.
 - **Groq Financial Analyst** — on-demand report with 10 sections, score out of 100 and honest recommendations. Runs on `openai/gpt-oss-120b` through a secure server route and only sends your data when you click **Analyze**.
-- **Settings** — salary, currency (MAD), categories, default budgets, Groq AI status and setup instructions, JSON export/import, cloud sync controls and reset with typed confirmation.
+- **Settings** — salary, currency (MAD), categories, default budgets, in-app Groq key management (save, show/hide, test, clear), JSON export/import, cloud sync controls and reset with typed confirmation.
 
 ## Key calculation rules
 
@@ -58,7 +58,7 @@ npm test
 
 Supabase migrations live in `supabase/migrations/`. All Bilal Finance objects are prefixed `bf_` and protected by RLS:
 
-- `bf_profiles`, `bf_settings` — one row per user. The Groq API key is never stored in the database.
+- `bf_profiles`, `bf_settings` — one row per user. The Groq API key is never stored in the database, a financial table or browser localStorage.
 - `bf_transactions` — the single financial ledger (`type = income | expense | savings | debt_payment`), with `source_id` as the stable client id.
 - `bf_months`, `bf_debts`, `bf_goals`, `bf_reports`, `bf_categories`.
 - Typed views `bf_income_records`, `bf_expense_records`, `bf_debt_repayments`, `bf_savings_contributions` read from the ledger.
@@ -81,12 +81,13 @@ Brand assets: the source logo is `public/assets/bilal-finance-logo.png`, with op
 
 - **Live app**: https://bilal-finance.vercel.app
 - **Source**: https://github.com/Touati-bilal/Bilal-Finance
-- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `GROQ_API_KEY` in the Vercel project (Production, Preview and Development). `GROQ_API_KEY` is server-only and is never prefixed with `VITE_`. Production deploys are triggered from `main`.
+- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Vercel project (Production, Preview and Development). `GROQ_API_KEY` is an optional server-only fallback; users can instead enter their own key in **Settings → AI configuration**. Production deploys are triggered from `main`.
 
 ## Privacy & backups
 
 - Financial records are stored in your own Supabase account and protected by RLS; only the publishable key is shipped to the browser.
-- The Groq key is stored only in the Vercel server environment as `GROQ_API_KEY`. It is never shipped in the frontend bundle, written to browser storage, stored in Supabase, or committed to Git. The browser calls `/api/analyze`, which adds the key server-side.
+- The Groq key entered in the app is stored only in a Secure, HttpOnly, SameSite=Strict session cookie scoped to `/api`. It is never shipped in the frontend bundle, written to Supabase or localStorage, placed in a URL, or committed to Git. The server keeps no copy. An optional deployment-wide `GROQ_API_KEY` can be used as a fallback.
+- The session cookie normally clears when the browser session ends. Because there is no encrypted server-side secret store, the key does not sync between devices; enter it once per browser session on each device. This limitation is shown in Settings rather than presented as secure persistent storage.
 - Export a JSON backup from **Settings → Backup & recovery** regularly. If you sign in on a new device, the cloud copy is loaded; any real local records already on that device are kept as a backup you can merge from Settings.
 
 ## Groq AI
@@ -94,7 +95,8 @@ Brand assets: the source logo is `public/assets/bilal-finance-logo.png`, with op
 Bilal Finance uses Groq through its OpenAI-compatible chat completions endpoint with the exact model id `openai/gpt-oss-120b`. There is no automatic model fallback: if Groq or this model fails, the Analyst page shows the error and keeps the previous report.
 
 1. Create a key at https://console.groq.com/keys.
-2. In Vercel → Project → Settings → Environment Variables, add `GROQ_API_KEY` for Production, Preview and Development.
-3. Redeploy. Settings → AI configuration shows **Configured** when the key is detected.
+2. Open **Settings → AI configuration**, paste the key and click **Save key**.
+3. Click **Test connection**. The status becomes **Connected** when Groq accepts the key and the fixed model.
+4. Optionally click **Clear key** to remove the session key.
 
-The key is used only by `api/analyze.js` on the server. Requests are sent only when you press **Analyze**.
+The key is sent over HTTPS to `api/groq-key.js`, kept in a Secure, HttpOnly session cookie, and used by `api/analyze.js` only when you press **Analyze**. It is never written to Supabase, localStorage, URLs or logs. Deployment owners can still set `GROQ_API_KEY` as an optional server-wide fallback for users who have not entered a session key.

@@ -1,46 +1,26 @@
-// Server-side Groq proxy. The API key is read from the Vercel environment and
-// is never sent to, stored in, or readable by the browser.
-const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL = 'openai/gpt-oss-120b'
+// Server-side Groq proxy. The key comes from the user's HttpOnly session cookie
+// set in Settings, or from the optional GROQ_API_KEY deployment fallback. It is
+// never sent to, stored in, or readable by the browser as frontend code.
+import {
+  GROQ_CHAT_ENDPOINT,
+  GROQ_MODEL,
+  getConfiguredKey,
+  groqErrorCode,
+  groqErrorMessage,
+  jsonBody,
+  setNoStore,
+} from '../server/groq.js'
+
 const MAX_PROMPT_CHARS = 120_000
 
-function jsonBody(req) {
-  if (req.body && typeof req.body === 'object') return req.body
-  if (typeof req.body === 'string' && req.body.trim()) {
-    try {
-      return JSON.parse(req.body)
-    } catch {
-      return null
-    }
-  }
-  return null
-}
-
-function errorMessage(status, details) {
-  const message = typeof details === 'string' ? details : ''
-  if (status === 401 || status === 403) {
-    return 'Groq rejected the server API key. Check GROQ_API_KEY in Vercel and redeploy.'
-  }
-  if (status === 404) {
-    return `The Groq model "${GROQ_MODEL}" is not available for this API key.`
-  }
-  if (status === 429) {
-    return 'Groq rate limit reached. Wait a moment and try again.'
-  }
-  if (status === 400 || status === 413) {
-    return message || 'Groq rejected the request. Try a shorter month range.'
-  }
-  if (status >= 500) {
-    return 'Groq is temporarily unavailable. Try again shortly.'
-  }
-  return message || `Groq request failed (HTTP ${status}).`
-}
-
 export default async function handler(req, res) {
+  setNoStore(res)
+
   if (req.method === 'GET') {
-    res.setHeader('Cache-Control', 'no-store')
+    const { source } = getConfiguredKey(req)
     return res.status(200).json({
-      configured: Boolean(process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim()),
+      configured: Boolean(source),
+      source,
       provider: 'Groq',
       model: GROQ_MODEL,
     })
@@ -51,11 +31,11 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed.' })
   }
 
-  const apiKey = (process.env.GROQ_API_KEY || '').trim()
+  const { key: apiKey } = getConfiguredKey(req)
   if (!apiKey) {
     return res.status(503).json({
-      error:
-        'GROQ_API_KEY is not configured on the server. Add it in Vercel → Project Settings → Environment Variables, then redeploy.',
+      error: 'No Groq API key is configured. Add one in Settings → AI configuration.',
+      code: 'not_configured',
     })
   }
 
@@ -70,7 +50,7 @@ export default async function handler(req, res) {
   const timeout = setTimeout(() => controller.abort(), 55_000)
 
   try {
-    const response = await fetch(GROQ_ENDPOINT, {
+    const response = await fetch(GROQ_CHAT_ENDPOINT, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -96,12 +76,13 @@ export default async function handler(req, res) {
 
     const payload = await response.json().catch(() => null)
     if (!response.ok) {
-      const details =
-        payload && typeof payload === 'object' && payload.error && typeof payload.error.message === 'string'
-          ? payload.error.message
-          : ''
-      console.error('Groq request failed', response.status, details)
-      return res.status(response.status).json({ error: errorMessage(response.status, details) })
+      // Never log the provider's raw error body: it is not needed and could
+      // contain request context. Status alone is enough for diagnostics.
+      console.error('Groq request failed', response.status)
+      return res.status(response.status).json({
+        error: groqErrorMessage(response.status),
+        code: groqErrorCode(response.status),
+      })
     }
 
     const text =
@@ -125,7 +106,7 @@ export default async function handler(req, res) {
     if (error && error.name === 'AbortError') {
       return res.status(504).json({ error: 'Groq took too long to respond. Try again.' })
     }
-    console.error('Groq proxy error', error)
+    console.error('Groq proxy error', error && error.name ? error.name : 'unknown')
     return res.status(502).json({ error: 'Could not reach Groq. Check your connection and try again.' })
   } finally {
     clearTimeout(timeout)
