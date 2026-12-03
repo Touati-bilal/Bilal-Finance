@@ -73,9 +73,9 @@ export function Budget() {
         title="Monthly Budget"
         description="Your planned amounts — clearly separated from what actually happened. Change the plan any time without touching recorded transactions."
         action={
-          <div className="flex gap-2">
-            <button className="btn-secondary" onClick={copyPlan} disabled={copying}><Copy size={15} /> {copying ? 'Copying…' : 'Copy to all months'}</button>
-            <button className="btn-primary" onClick={() => openForm()}><Plus size={16} /> Add item</button>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <button className="btn-secondary flex-1 sm:flex-none" onClick={copyPlan} disabled={copying}><Copy size={15} /> {copying ? 'Copying…' : 'Copy to all months'}</button>
+            <button className="btn-primary flex-1 sm:flex-none" onClick={() => openForm()}><Plus size={16} /> Add item</button>
           </div>
         }
       />
@@ -123,27 +123,27 @@ export function Budget() {
         <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader title="This month's settings" subtitle="Values used in all calculations" />
-            <div className="space-y-4 px-5 py-5">
+            <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
               <Field label="Starting income / salary (MAD)" hint="Extra income transactions are added on top.">
                 <input className="input" type="number" min="0" step="1" value={record.income} onChange={(e) => updateMonth(selectedMonth, { income: toNumber(e.target.value) })} />
               </Field>
               <Field label="Monthly savings goal (MAD)">
                 <input className="input" type="number" min="0" step="1" value={record.savingsGoal} onChange={(e) => updateMonth(selectedMonth, { savingsGoal: toNumber(e.target.value) })} />
               </Field>
-              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">
+              <div className="break-words rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">
                 Planned formula: <span className="text-slate-200">{num(record.income)} − {num(stats.budgetTotal)} − {num(record.savingsGoal)} = <strong className="text-emerald-400">{num(stats.plannedRemaining)} MAD</strong></span>
               </div>
             </div>
           </Card>
           <Card>
             <CardHeader title="Actual vs planned" subtitle={`${mad(stats.expenses)} spent this month`} />
-            <div className="space-y-3 px-5 py-5">
+            <div className="space-y-3 px-4 py-4 sm:px-5 sm:py-5">
               <div>
-                <div className="mb-1.5 flex justify-between text-xs"><span className="text-slate-400">Spending used</span><span className="font-semibold text-slate-200">{pct(stats.budgetTotal > 0 ? (stats.expenses / stats.budgetTotal) * 100 : 0)}</span></div>
+                <div className="mb-1.5 flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-400">Spending used</span><span className="shrink-0 font-semibold text-slate-200">{pct(stats.budgetTotal > 0 ? (stats.expenses / stats.budgetTotal) * 100 : 0)}</span></div>
                 <ProgressBar value={stats.budgetTotal > 0 ? (stats.expenses / stats.budgetTotal) * 100 : 0} tone={stats.expenses > stats.budgetTotal ? 'red' : 'emerald'} />
               </div>
               <div>
-                <div className="mb-1.5 flex justify-between text-xs"><span className="text-slate-400">Savings goal reached</span><span className="font-semibold text-emerald-400">{pct(stats.savingsGoal > 0 ? (stats.savings / stats.savingsGoal) * 100 : 0)}</span></div>
+                <div className="mb-1.5 flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-400">Savings goal reached</span><span className="shrink-0 font-semibold text-emerald-400">{pct(stats.savingsGoal > 0 ? (stats.savings / stats.savingsGoal) * 100 : 0)}</span></div>
                 <ProgressBar value={stats.savingsGoal > 0 ? (stats.savings / stats.savingsGoal) * 100 : 0} />
               </div>
             </div>

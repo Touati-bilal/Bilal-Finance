@@ -36,7 +36,7 @@ export function TransactionRow({
           {tx.note ? ` · ${tx.note}` : ''}
         </p>
       </div>
-      <p className={`shrink-0 text-sm font-semibold tabular-nums ${s.amount}`}>
+      <p className={`shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums sm:text-sm ${s.amount}`}>
         {s.sign}{mad(tx.amount)}
       </p>
       {(onEdit || onDelete) && (

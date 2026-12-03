@@ -9,11 +9,9 @@ import {
   loadData,
   loadLastSynced,
   loadPreCloudBackup,
-  loadSessionKey,
   saveData,
   saveLastSynced,
   savePreCloudBackup,
-  saveSessionKey,
   setLocalOwner,
 } from '../lib/storage'
 import { uid } from '../lib/format'
@@ -56,9 +54,6 @@ interface FinanceContextValue {
   clearReport: (month: string) => Promise<boolean>
   importData: (data: AppData) => Promise<boolean>
   resetData: () => Promise<boolean>
-  getApiKey: () => string
-  setApiKey: (key: string) => void
-  setAIStorage: (storage: Settings['aiKeyStorage']) => void
   toasts: Toast[]
   notify: (message: string, tone?: Toast['tone']) => void
   dismissToast: (id: string) => void
@@ -310,19 +305,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         savePreCloudBackup(local)
         setHasLocalBackup(true)
       }
-      if (!sameOwner) saveSessionKey('')
-
-      const base: AppData = snapshot.hasSettings
-        ? snapshot.data
-        : { ...snapshot.data, settings: { ...local.settings, aiApiKey: '' } }
-      const merged: AppData = {
-        ...base,
-        settings: {
-          ...base.settings,
-          aiApiKey: sameOwner ? local.settings.aiApiKey : '',
-          aiKeyStorage: sameOwner ? local.settings.aiKeyStorage : 'session',
-        },
-      }
+      const base: AppData = snapshot.hasSettings ? snapshot.data : { ...snapshot.data, settings: local.settings }
+      const merged: AppData = base
 
       // A missing settings row is repaired with this device's settings.
       if (!snapshot.hasSettings) await cloud.pushAll({ ...base, settings: local.settings })
@@ -411,11 +395,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return
         }
 
-        const remote = snapshot.data
-        const merged: AppData = {
-          ...remote,
-          settings: { ...remote.settings, aiApiKey: before.settings.aiApiKey, aiKeyStorage: before.settings.aiKeyStorage },
-        }
+        const merged: AppData = snapshot.data
         const reconciled = reconcileDebtStatuses(merged)
         lastSyncedRef.current = merged
         dataRef.current = reconciled
@@ -712,32 +692,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           reports: {},
           months: [emptyMonthRecord('2026-12', current)],
         })).then((ok) => {
-          if (ok) {
-            setMonth('2026-12')
-            saveSessionKey('')
-          }
+          if (ok) setMonth('2026-12')
           return ok
         }),
-      getApiKey: () =>
-        data.settings.aiKeyStorage === 'session' ? loadSessionKey() : data.settings.aiApiKey || '',
-      setApiKey: (key) => {
-        saveSessionKey(data.settings.aiKeyStorage === 'session' ? key : '')
-        setData((current) => ({
-          ...current,
-          settings: { ...current.settings, aiApiKey: current.settings.aiKeyStorage === 'session' ? '' : key },
-        }))
-      },
-      setAIStorage: (storage) => {
-        setData((current) => {
-          // Move the existing key atomically so it is never lost during the switch.
-          const key = storage === 'session' ? current.settings.aiApiKey || '' : loadSessionKey()
-          saveSessionKey(storage === 'session' ? key : '')
-          return {
-            ...current,
-            settings: { ...current.settings, aiKeyStorage: storage, aiApiKey: storage === 'local' ? key : '' },
-          }
-        })
-      },
       toasts,
       notify,
       dismissToast,

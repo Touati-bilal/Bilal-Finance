@@ -191,14 +191,14 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* Mobile bottom navigation */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-white/[0.08] bg-ink-900/95 px-1 pt-1.5 backdrop-blur-xl lg:hidden">
         {[NAV[0], NAV[1], NAV[3], NAV[4]].map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => `flex w-16 flex-col items-center gap-1 py-1 text-[10px] font-medium ${isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
+          <NavLink key={to} to={to} className={({ isActive }) => `flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[10px] font-medium ${isActive ? 'text-emerald-400' : 'text-slate-500'}`}>
             <Icon size={19} />
-            <span className="truncate">{label === 'Debts & Credits' ? 'Debts' : label === 'Monthly Budget' ? 'Budget' : label}</span>
+            <span className="w-full truncate text-center">{label === 'Debts & Credits' ? 'Debts' : label === 'Monthly Budget' ? 'Budget' : label}</span>
           </NavLink>
         ))}
-        <button onClick={() => setMoreOpen(true)} className={`flex w-16 flex-col items-center gap-1 py-1 text-[10px] font-medium ${['/budget', '/reports', '/analyst', '/settings'].includes(location.pathname) ? 'text-emerald-400' : 'text-slate-500'}`}>
+        <button onClick={() => setMoreOpen(true)} className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[10px] font-medium ${['/budget', '/reports', '/analyst', '/settings'].includes(location.pathname) ? 'text-emerald-400' : 'text-slate-500'}`}>
           <MoreHorizontal size={19} />
-          More
+          <span className="w-full truncate text-center">More</span>
         </button>
       </nav>
 

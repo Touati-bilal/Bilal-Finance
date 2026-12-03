@@ -86,10 +86,6 @@ export interface Settings {
   categories: string[]
   defaultBudgetItems: BudgetItem[]
   defaultSavingsGoal: number
-  geminiModel: string
-  aiKeyStorage: 'local' | 'session'
-  /** Only populated when aiKeyStorage === 'local'. */
-  aiApiKey: string
 }
 
 export interface AppData {

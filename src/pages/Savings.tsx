@@ -60,7 +60,7 @@ export function Savings() {
         eyebrow="Build your reserve"
         title="Savings"
         description={`Monthly target ${mad(stats.savingsGoal)} after the PC credit phase. Deposits are recorded separately and accumulated savings never reset.`}
-        action={<button className="btn-primary" onClick={() => { setEditTx(null); setDepositGoal(null); setDepositOpen(true) }}><Plus size={16} /> Add deposit</button>}
+        action={<button className="btn-primary w-full sm:w-auto" onClick={() => { setEditTx(null); setDepositGoal(null); setDepositOpen(true) }}><Plus size={16} /> Add deposit</button>}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -92,39 +92,39 @@ export function Savings() {
                 action={<button className="btn-primary" onClick={() => openForm()}><Plus size={15} /> Create goal</button>}
               />
             ) : (
-              <div className="space-y-4 p-5">
+              <div className="space-y-4 p-4 sm:p-5">
                 {data.goals.map((goal) => {
                   const saved = goalSaved(data, goal)
                   const progress = goalProgress(data, goal)
                   const deposits = savingsDepositsFor(data, goal.id)
                   return (
-                    <div key={goal.id} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
+                    <div key={goal.id} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5 sm:p-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="font-semibold text-slate-100">{goal.name}</h4>
+                            <h4 className="break-words font-semibold text-slate-100">{goal.name}</h4>
                             <Badge tone={goal.status === 'completed' ? 'positive' : goal.status === 'paused' ? 'warning' : 'info'}>{goal.status}</Badge>
                           </div>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 break-words text-xs text-slate-500">
                             Created {formatDate(goal.creationDate)}{goal.targetDate ? ` · Target ${formatDate(goal.targetDate)}` : ''}
                           </p>
                         </div>
-                        <div className="flex gap-1">
+                        <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
                           <button className="btn-primary" onClick={() => { setEditTx(null); setDepositGoal(goal); setDepositOpen(true) }}><Plus size={14} /> Deposit</button>
                           <button className="icon-btn" onClick={() => openForm(goal)} aria-label={`Edit ${goal.name}`}><Pencil size={15} /></button>
                           <button className="icon-btn hover:bg-red-500/10 hover:text-red-400" onClick={() => setDeletingGoal(goal)} aria-label={`Delete ${goal.name}`}><Trash2 size={15} /></button>
                         </div>
                       </div>
-                      <div className="mt-4 flex items-baseline justify-between text-xs">
-                        <span className="text-slate-400">{mad(saved)} saved of {num(goal.targetAmount)} MAD</span>
-                        <span className="font-semibold text-emerald-400">{pct(progress)}</span>
+                      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                        <span className="min-w-0 break-words text-slate-400">{mad(saved)} saved of {num(goal.targetAmount)} MAD</span>
+                        <span className="shrink-0 font-semibold text-emerald-400">{pct(progress)}</span>
                       </div>
                       <ProgressBar value={progress} className="mt-2" />
-                      <div className="mt-2 flex justify-between text-[11px] text-slate-500">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500">
                         <span>{deposits.length} deposit{deposits.length === 1 ? '' : 's'}</span>
-                        <span>{mad(Math.max(0, goal.targetAmount - saved))} remaining</span>
+                        <span className="break-words text-right">{mad(Math.max(0, goal.targetAmount - saved))} remaining</span>
                       </div>
-                      {goal.notes && <p className="mt-3 text-xs text-slate-500">{goal.notes}</p>}
+                      {goal.notes && <p className="mt-3 break-words text-xs text-slate-500">{goal.notes}</p>}
                     </div>
                   )
                 })}

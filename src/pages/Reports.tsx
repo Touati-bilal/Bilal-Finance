@@ -52,7 +52,7 @@ export function Reports() {
         eyebrow="Monthly archive"
         title="Monthly Reports"
         description={`A permanent record of ${monthLabel(selectedMonth)}. Switch months above — nothing is overwritten or deleted.`}
-        action={<button className="btn-secondary" onClick={exportMonth}><Download size={15} /> Export month</button>}
+        action={<button className="btn-secondary w-full sm:w-auto" onClick={exportMonth}><Download size={15} /> Export month</button>}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -64,8 +64,8 @@ export function Reports() {
           { label: 'Remaining', value: mad(stats.remaining), tone: stats.remaining >= 0 ? 'text-slate-100' : 'text-red-400' },
         ].map((s) => (
           <Card key={s.label} className="p-4">
-            <p className="text-[11px] uppercase tracking-wider text-slate-500">{s.label}</p>
-            <p className={`mt-2 text-lg font-bold tabular-nums ${s.tone}`}>{s.value}</p>
+            <p className="break-words text-[11px] uppercase tracking-wider text-slate-500">{s.label}</p>
+            <p className={`mt-2 break-words text-base font-bold tabular-nums sm:text-lg ${s.tone}`}>{s.value}</p>
           </Card>
         ))}
       </div>
@@ -88,7 +88,7 @@ export function Reports() {
 
         <Card>
           <CardHeader title="AI analysis" subtitle="Generated on demand from your records" icon={<Bot size={16} />} />
-          <div className="flex h-full flex-col items-start justify-center gap-4 px-5 py-6">
+          <div className="flex h-full flex-col items-start justify-center gap-4 px-4 py-5 sm:px-5 sm:py-6">
             {report ? (
               <>
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-4 text-sm text-emerald-200">
@@ -101,7 +101,7 @@ export function Reports() {
               <EmptyState
                 icon={<Sparkles size={22} />}
                 title="No report yet"
-                description="Add your Gemini key in Settings, then analyze this month on demand."
+                description="Groq is configured on the server. Analyze this month on demand from the analyst page."
               />
             )}
             <Link to="/analyst" className="btn-primary"><Sparkles size={15} /> Open AI analyst</Link>

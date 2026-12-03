@@ -1,10 +1,8 @@
 import type { AppData } from '../types'
 import { emptyMonthRecord, isValidBackup, reconcileDebtStatuses, seedData } from './finance'
 import { START_MONTH } from './date'
-import { repairGeminiModel } from './gemini'
 
 const DATA_KEY = 'bilalfinance:data:v1'
-const SESSION_KEY = 'bilalfinance:aikey:v1'
 const PRE_CLOUD_BACKUP_KEY = 'bilalfinance:precloud-backup:v1'
 const LAST_SYNCED_PREFIX = 'bilalfinance:lastsynced:'
 const OWNER_KEY = 'bilalfinance:owner:v1'
@@ -127,9 +125,6 @@ export function normalizeData(raw: AppData): AppData {
     ? raw.settings.defaultBudgetItems
     : base.settings.defaultBudgetItems
   settings.categories = Array.isArray(raw.settings?.categories) ? raw.settings.categories : base.settings.categories
-  // Older builds stored a made-up model id. Repair it on load so every request
-  // goes to a real Google Gemini model; callGemini still refuses non-Gemini ids.
-  settings.geminiModel = repairGeminiModel(settings.geminiModel)
   const months = Array.isArray(raw.months) ? [...raw.months] : []
   if (!months.some((m) => m.key === START_MONTH)) months.push(emptyMonthRecord(START_MONTH, { settings }))
   return reconcileDebtStatuses({
@@ -141,21 +136,4 @@ export function normalizeData(raw: AppData): AppData {
     goals: Array.isArray(raw.goals) ? raw.goals : [],
     reports: raw.reports && typeof raw.reports === 'object' ? raw.reports : {},
   })
-}
-
-export function loadSessionKey(): string {
-  try {
-    return sessionStorage.getItem(SESSION_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-export function saveSessionKey(key: string): void {
-  try {
-    if (key) sessionStorage.setItem(SESSION_KEY, key)
-    else sessionStorage.removeItem(SESSION_KEY)
-  } catch (error) {
-    console.error('Could not update session storage', error)
-  }
 }

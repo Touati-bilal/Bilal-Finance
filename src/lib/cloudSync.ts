@@ -83,7 +83,7 @@ function rowEqual(a: Row, b: Row): boolean {
 }
 
 /**
- * Stable, order-independent representation of user data. The local Gemini key
+ * Stable, order-independent representation of user data. The server-side AI key
  * is intentionally excluded: it is never part of cloud state.
  */
 export function canonicalData(data: AppData): string {
@@ -259,7 +259,7 @@ async function saveChanges(previous: AppData | null, next: AppData): Promise<Syn
     (previous?.transactions ?? []).filter((tx) => !nextTxIds.has(tx.id)).map((tx) => tx.id),
   )
 
-  // Settings and preferences (never the Gemini API key).
+  // Settings and preferences (never the AI API key).
   if (!previous || !rowEqual(settingsToRow(previous.settings, userId), settingsToRow(next.settings, userId))) {
     upserted += await upsertRows('settings', [settingsToRow(next.settings, userId)], userId)
   }

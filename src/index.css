@@ -62,14 +62,16 @@
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-white/[0.07] bg-ink-850/95 shadow-card;
+    @apply min-w-0 rounded-2xl border border-white/[0.07] bg-ink-850/95 shadow-card;
+    overflow-wrap: anywhere;
   }
   .card-hover {
     @apply transition duration-300 hover:-translate-y-0.5 hover:border-white/[0.14] hover:shadow-glow;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition
+    @apply inline-flex max-w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition
       duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+    white-space: normal;
   }
   .btn-primary {
     @apply btn bg-emerald-500 text-ink-950 hover:bg-emerald-400;
@@ -84,7 +86,7 @@
     @apply btn bg-red-500/10 text-red-300 hover:bg-red-500/20;
   }
   .icon-btn {
-    @apply inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/5 hover:text-slate-100;
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white/5 hover:text-slate-100;
   }
   .input {
     @apply w-full rounded-xl border border-white/10 bg-ink-900/80 px-3.5 py-2.5 text-sm text-slate-100
@@ -112,10 +114,11 @@
     @apply whitespace-nowrap px-4 py-3.5 text-slate-300;
   }
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300;
+    @apply inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300;
   }
   .report-prose {
     @apply text-sm leading-7 text-slate-300;
+    overflow-wrap: anywhere;
   }
   .report-prose h2 {
     @apply mb-3 mt-7 border-b border-white/10 pb-2 text-base font-semibold text-slate-100 first:mt-0;
@@ -150,5 +153,18 @@
   }
   .safe-bottom {
     padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+  }
+}
+
+/* Compact controls on phones so long labels never push a card sideways. */
+@media (max-width: 639px) {
+  .btn {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    font-size: 0.8125rem;
+  }
+  .icon-btn {
+    height: 2rem;
+    width: 2rem;
   }
 }

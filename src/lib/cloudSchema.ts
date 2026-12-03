@@ -1,5 +1,5 @@
 import type { AppData, BudgetItem, Debt, MonthRecord, SavedReport, SavingsGoal, Settings, Transaction, TxType } from '../types'
-import { repairGeminiModel } from './gemini'
+import { GROQ_MODEL } from './groq'
 import { emptyMonthRecord } from './finance'
 import { START_MONTH } from './date'
 
@@ -193,10 +193,6 @@ export function rowToSettings(row: Row, fallback: Settings, categoryNames?: stri
       ? (row.default_budget_items as BudgetItem[])
       : fallback.defaultBudgetItems,
     defaultSavingsGoal: num(row.default_savings_goal),
-    geminiModel: repairGeminiModel(str(row.gemini_model) || fallback.geminiModel),
-    aiKeyStorage: row.ai_key_storage === 'local' ? 'local' : 'session',
-    // The Gemini key is deliberately never read from or written to the cloud.
-    aiApiKey: '',
   }
 }
 
@@ -317,8 +313,8 @@ export function settingsToRow(settings: Settings, userId: string): Row {
     default_savings_goal: settings.defaultSavingsGoal,
     categories: settings.categories,
     default_budget_items: settings.defaultBudgetItems,
-    gemini_model: repairGeminiModel(settings.geminiModel),
-    ai_key_storage: settings.aiKeyStorage,
+    // Legacy column names in the existing schema; the value is the fixed Groq model.
+    gemini_model: GROQ_MODEL,
   }
 }
 

@@ -1,13 +1,13 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  Check,
+  CheckCircle2,
   DatabaseBackup,
   Download,
-  Eye,
-  EyeOff,
+  ExternalLink,
   FileJson,
   KeyRound,
+  Loader2,
   Pencil,
   Plus,
   RotateCcw,
@@ -22,7 +22,7 @@ import { Cloud, CloudUpload, LogOut, RefreshCw } from 'lucide-react'
 import type { AppData, BudgetItem } from '../types'
 import { isValidBackup, getMonthStats } from '../lib/finance'
 import { normalizeData } from '../lib/storage'
-import { GEMINI_MODELS } from '../lib/ai'
+import { AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL, getAIConfigStatus } from '../lib/ai'
 import { mad, num, toNumber, uid } from '../lib/format'
 import { Card, CardHeader, ConfirmDialog, Field, Modal, PageHeader } from '../components/Primitives'
 
@@ -31,9 +31,6 @@ export function SettingsPage() {
     data,
     updateSettings,
     renameCategory,
-    getApiKey,
-    setApiKey,
-    setAIStorage,
     importData,
     resetData,
     notify,
@@ -48,8 +45,8 @@ export function SettingsPage() {
   const { user, signOut, status } = useAuth()
   const [migrating, setMigrating] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const [showKey, setShowKey] = useState(false)
-  const [keyInput, setKeyInput] = useState('')
+  const [aiStatus, setAiStatus] = useState<'checking' | 'ready' | 'missing' | 'unknown'>('checking')
+  const [aiError, setAiError] = useState('')
   const [newCategory, setNewCategory] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -63,8 +60,23 @@ export function SettingsPage() {
   const [budgetCategory, setBudgetCategory] = useState('Subscriptions')
   const [savingPreference, setSavingPreference] = useState(false)
 
-  const hasKey = !!getApiKey()
-  const modelKnown = GEMINI_MODELS.some((m) => m.id === data.settings.geminiModel)
+  useEffect(() => {
+    let active = true
+    getAIConfigStatus()
+      .then((status) => {
+        if (!active) return
+        setAiStatus(status.configured ? 'ready' : 'missing')
+        setAiError('')
+      })
+      .catch((err: unknown) => {
+        if (!active) return
+        setAiStatus('unknown')
+        setAiError(err instanceof Error ? err.message : 'Could not read the server configuration.')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   function exportAll() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -196,7 +208,7 @@ export function SettingsPage() {
             </div>
           )}
           <p className="text-xs leading-relaxed text-slate-500">
-            Financial records are stored in Supabase and protected by Row Level Security. Your Gemini API key is never stored in the cloud.
+            Financial records are stored in Supabase and protected by Row Level Security. The Groq API key is never stored in the cloud or in this browser.
           </p>
         </div>
       </Card>
@@ -220,67 +232,59 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        <Card>
-          <CardHeader title="AI configuration" subtitle="Gemini API key stays in this browser" icon={<KeyRound size={16} />} />
-          <div className="space-y-4 px-5 py-5">
-            <Field label="Gemini API key" hint="Get a key from Google AI Studio. It is never written to source code.">
-              <div className="relative">
-                <input
-                  className="input pr-20"
-                  type={showKey ? 'text' : 'password'}
-                  placeholder={hasKey && data.settings.aiKeyStorage === 'session' ? 'Key saved for this session' : 'Paste your API key'}
-                  value={keyInput || (hasKey && data.settings.aiKeyStorage === 'local' ? data.settings.aiApiKey : '')}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  autoComplete="off"
-                />
-                <button className="icon-btn absolute right-1 top-1/2 -translate-y-1/2" onClick={() => setShowKey((s) => !s)} aria-label="Show or hide key">
-                  {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
+        <Card className="min-w-0">
+          <CardHeader title="AI configuration" subtitle="Secure Groq provider · server-side key" icon={<KeyRound size={16} />} />
+          <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">Provider</span>
+                <span className="chip border-emerald-500/25 bg-emerald-500/10 text-emerald-300">{AI_PROVIDER}</span>
               </div>
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-primary" onClick={() => {
-                const value = keyInput.trim() || (data.settings.aiKeyStorage === 'local' ? data.settings.aiApiKey : '')
-                if (!value) return notify('Paste a key first', 'error')
-                setApiKey(value)
-                setKeyInput('')
-                notify('API key saved in this browser')
-              }}><Check size={15} /> Save key</button>
-              <button className="btn-danger" onClick={() => { setApiKey(''); setKeyInput(''); notify('API key removed', 'info') }} disabled={!hasKey}><Trash2 size={15} /> Remove key</button>
-            </div>
-            <div>
-              <label className="label">Where to store the key</label>
-              <div className="grid grid-cols-2 gap-2">
-                {([
-                  { id: 'local' as const, label: 'Local storage', hint: 'Survives closing the browser' },
-                  { id: 'session' as const, label: 'Session only', hint: 'Cleared when tab closes' },
-                ]).map((opt) => (
-                  <button
-                    key={opt.id}
-                    onClick={() => {
-                      if (opt.id === data.settings.aiKeyStorage) return
-                      setAIStorage(opt.id)
-                      notify(`Key storage set to ${opt.label.toLowerCase()}`)
-                    }}
-                    className={`rounded-xl border p-3 text-left transition ${data.settings.aiKeyStorage === opt.id ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-white/10 bg-ink-900/60 hover:border-white/20'}`}
-                  >
-                    <p className="text-xs font-semibold text-slate-200">{opt.label}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">{opt.hint}</p>
-                  </button>
-                ))}
+              <div className="mt-3 border-t border-white/[0.06] pt-3">
+                <span className="text-xs text-slate-400">Model</span>
+                <p className="mt-1 break-all font-mono text-xs font-semibold text-slate-200">{GROQ_MODEL}</p>
+                <p className="mt-1 text-[11px] text-slate-500">{GROQ_MODEL_LABEL} · fixed model, no automatic fallback</p>
               </div>
             </div>
-            <div>
-              <label className="label">Default model</label>
-              <select className="input" value={modelKnown ? data.settings.geminiModel : 'custom'} onChange={(e) => { if (e.target.value !== 'custom') updateSettings({ geminiModel: e.target.value }) }}>
-                {GEMINI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                <option value="custom">Custom model ID…</option>
-              </select>
-              {!modelKnown && <input className="input mt-2" value={data.settings.geminiModel} onChange={(e) => updateSettings({ geminiModel: e.target.value })} placeholder="gemini-2.5-flash" />}
-              <p className="hint mt-1">Only Google Gemini model IDs are supported. An invalid ID is rejected before any request is sent.</p>
+
+            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs text-slate-400">
+                  {aiStatus === 'checking' ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : aiStatus === 'ready' ? (
+                    <CheckCircle2 size={15} className="text-emerald-400" />
+                  ) : (
+                    <AlertTriangle size={15} className={aiStatus === 'missing' ? 'text-amber-400' : 'text-slate-400'} />
+                  )}
+                  Server API key
+                </span>
+                <span className={`text-xs font-medium ${aiStatus === 'ready' ? 'text-emerald-400' : aiStatus === 'missing' ? 'text-amber-300' : 'text-slate-400'}`}>
+                  {aiStatus === 'checking' ? 'Checking…' : aiStatus === 'ready' ? 'Configured' : aiStatus === 'missing' ? 'Not configured' : 'Unavailable'}
+                </span>
+              </div>
+              {aiStatus === 'missing' && (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-amber-200/80">
+                  Add <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> to this Vercel project, then redeploy.
+                </p>
+              )}
+              {aiStatus === 'unknown' && (
+                <p className="mt-2 break-words text-[11px] leading-relaxed text-slate-500">{aiError}</p>
+              )}
             </div>
-            <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 text-xs leading-relaxed text-amber-200/80">
-              <AlertTriangle size={14} className="mb-1.5 inline" /> A frontend-only app cannot protect an API key from someone inspecting this browser. Use a restricted key. Financial data is sent to Google only when you click Analyze.
+
+            <div className="space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">
+              <p className="font-semibold text-slate-200">How to configure</p>
+              <ol className="list-decimal space-y-1.5 pl-4">
+                <li>Create a key at <a className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys <ExternalLink size={12} /></a></li>
+                <li>Open Vercel → this project → Settings → Environment Variables.</li>
+                <li>Add <code className="rounded bg-white/5 px-1">GROQ_API_KEY</code> for Production, Preview and Development.</li>
+                <li>Redeploy the project. The status above will change to Configured.</li>
+              </ol>
+            </div>
+
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-emerald-200/80">
+              <ShieldCheck size={14} className="mb-1.5 inline" /> The key is read only by the serverless route. It is never exposed in frontend JavaScript, browser storage or the database. Financial data is sent to Groq only when you click Analyze.
             </div>
           </div>
         </Card>
@@ -297,7 +301,7 @@ export function SettingsPage() {
                     <p className="truncate font-medium text-slate-200">{item.name}</p>
                     <p className="text-[11px] text-slate-500">{item.category}</p>
                   </div>
-                  <span className="text-xs font-semibold tabular-nums text-sky-300">{num(item.planned)} MAD</span>
+                  <span className="shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums text-sky-300">{num(item.planned)} MAD</span>
                   <button className="icon-btn h-8 w-8" onClick={() => openBudgetForm(item)} aria-label={`Edit ${item.name}`}><Pencil size={14} /></button>
                   <button className="icon-btn h-8 w-8 hover:bg-red-500/10 hover:text-red-400" onClick={() => updateSettings({ defaultBudgetItems: data.settings.defaultBudgetItems.filter((i) => i.id !== item.id) })} aria-label={`Delete ${item.name}`}><Trash2 size={14} /></button>
                 </div>
@@ -311,7 +315,7 @@ export function SettingsPage() {
           <CardHeader title="Expense categories" subtitle="Add, rename or remove categories" icon={<Settings2 size={16} />} />
           <div className="px-5 py-4">
             <div className="flex gap-2">
-              <input className="input" placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
+              <input className="input min-w-0" placeholder="New category name" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
               <button className="btn-primary shrink-0" onClick={async () => {
                 const name = newCategory.trim()
                 if (!name) return
@@ -326,8 +330,8 @@ export function SettingsPage() {
               {data.settings.categories.map((category) => {
                 const usage = categoryUsage(category)
                 return (
-                  <div key={category} className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] py-1 pl-3 pr-1 text-xs text-slate-300">
-                    <span>{category}</span>
+                  <div key={category} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] py-1 pl-3 pr-1 text-xs text-slate-300">
+                    <span className="min-w-0 break-words">{category}</span>
                     {(usage.transactions > 0 || usage.budgets > 0) && <span className="text-[10px] text-slate-600">{usage.transactions + usage.budgets}</span>}
                     <button className="icon-btn h-6 w-6" onClick={() => { setRenaming(category); setRenameValue(category) }} aria-label={`Rename ${category}`}><Pencil size={12} /></button>
                     <button className="icon-btn h-6 w-6 hover:bg-red-500/10 hover:text-red-400" onClick={() => setDeletingCategory(category)} aria-label={`Delete ${category}`}><Trash2 size={12} /></button>

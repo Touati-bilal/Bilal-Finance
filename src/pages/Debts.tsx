@@ -27,7 +27,7 @@ import {
   totalDebtRemaining,
 } from '../lib/finance'
 import { formatDate, todayISO } from '../lib/date'
-import { mad, pct, toNumber } from '../lib/format'
+import { clamp, mad, pct, toNumber } from '../lib/format'
 import { DebtReductionChart } from '../components/Charts'
 import { Badge, Card, CardHeader, ConfirmDialog, EmptyState, Field, Modal, PageHeader, StatCard } from '../components/Primitives'
 import { TransactionForm } from '../components/TransactionForm'
@@ -93,10 +93,10 @@ function DebtCard({
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-col gap-4 border-b border-white/[0.06] p-5 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-4 border-b border-white/[0.06] p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-slate-100">{debt.name}</h3>
+            <h3 className="break-words text-base font-semibold text-slate-100">{debt.name}</h3>
             <Badge tone={completed ? 'positive' : 'warning'}>{completed ? 'Completed' : 'Active'}</Badge>
           </div>
           {debt.creditor && <p className="mt-1 text-xs text-slate-500">Creditor: {debt.creditor}</p>}
@@ -106,9 +106,9 @@ function DebtCard({
             </p>
           )}
           <p className="mt-3 text-[11px] uppercase tracking-wider text-slate-500">Remaining balance</p>
-          <p className={`mt-1 text-2xl font-bold ${completed ? 'text-emerald-300' : 'text-amber-300'}`}>{mad(remaining)}</p>
+          <p className={`mt-1 break-words text-xl font-bold sm:text-2xl ${completed ? 'text-emerald-300' : 'text-amber-300'}`}>{mad(remaining)}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex max-w-full flex-wrap gap-2 sm:justify-end">
           {!completed && onRecordPayment && (
             <button className="btn-primary" onClick={onRecordPayment}><Plus size={15} /> Record payment</button>
           )}
@@ -117,26 +117,26 @@ function DebtCard({
         </div>
       </div>
 
-      <div className="grid gap-5 p-5 lg:grid-cols-2">
-        <div>
-          <div className="mb-2 flex justify-between text-xs">
+      <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-2">
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs">
             <span className="text-slate-400">Repayment progress</span>
-            <span className="font-semibold text-emerald-400">{pct(progress)}</span>
+            <span className="shrink-0 font-semibold text-emerald-400">{pct(progress)}</span>
           </div>
-          <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.07]">
-            <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-700" style={{ width: `${progress}%` }} />
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+            <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-700" style={{ width: `${clamp(progress, 0, 100)}%` }} />
           </div>
-          <div className="mt-2 flex justify-between text-[11px] text-slate-500">
-            <span>Paid {mad(paid)}</span>
-            <span>Starting {mad(debt.initialAmount)}</span>
+          <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500">
+            <span className="break-words">Paid {mad(paid)}</span>
+            <span className="break-words text-right">Starting {mad(debt.initialAmount)}</span>
           </div>
-          {debt.notes && <p className="mt-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">{debt.notes}</p>}
+          {debt.notes && <p className="mt-4 break-words rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs leading-relaxed text-slate-400">{debt.notes}</p>}
         </div>
-        <div className="grid grid-cols-2 gap-3 text-xs">
+        <div className="grid min-w-0 grid-cols-2 gap-3 text-xs">
           {facts.map((item) => (
-            <div key={item.label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
-              <p className="text-[10px] uppercase tracking-wider text-slate-500">{item.label}</p>
-              <p className="mt-1.5 font-semibold text-slate-200">{item.value}</p>
+            <div key={item.label} className="min-w-0 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+              <p className="break-words text-[10px] uppercase tracking-wider text-slate-500">{item.label}</p>
+              <p className="mt-1.5 break-words font-semibold text-slate-200">{item.value}</p>
             </div>
           ))}
         </div>
@@ -156,13 +156,13 @@ function DebtCard({
           ) : (
             <div className="divide-y divide-white/[0.05]">
               {payments.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 py-3">
-                  <CalendarClock size={15} className="text-amber-400" />
-                  <div className="flex-1">
-                    <p className="text-sm text-slate-200">{p.title}</p>
-                    <p className="text-[11px] text-slate-500">{formatDate(p.date)}{p.note ? ` · ${p.note}` : ''}</p>
+                <div key={p.id} className="flex items-center gap-2.5 py-3 sm:gap-3">
+                  <CalendarClock size={15} className="shrink-0 text-amber-400" />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm text-slate-200">{p.title}</p>
+                    <p className="break-words text-[11px] text-slate-500">{formatDate(p.date)}{p.note ? ` · ${p.note}` : ''}</p>
                   </div>
-                  <p className="text-sm font-semibold tabular-nums text-amber-300">{mad(p.amount)}</p>
+                  <p className="shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums text-amber-300 sm:text-sm">{mad(p.amount)}</p>
                   <button className="icon-btn h-8 w-8 hover:bg-red-500/10 hover:text-red-400" onClick={() => onDeletePayment(p.id)} aria-label="Delete payment"><Trash2 size={14} /></button>
                 </div>
               ))}
@@ -227,7 +227,7 @@ export function Debts() {
         eyebrow="Credits & repayment"
         title="Debts & Credits"
         description="Track every debt with its own balance and payment history. A debt moves to Completed automatically when recorded payments reach its original amount."
-        action={<button className="btn-primary" onClick={() => openForm()}><Plus size={16} /> Add debt</button>}
+        action={<button className="btn-primary w-full sm:w-auto" onClick={() => openForm()}><Plus size={16} /> Add debt</button>}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

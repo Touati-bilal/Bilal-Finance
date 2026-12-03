@@ -61,8 +61,8 @@ export function Dashboard() {
         description="Every number below comes from transactions you actually recorded. Debt payments and savings are tracked separately — never counted as spending."
         action={
           <>
-            <button className="btn-primary" onClick={() => setQuickAdd(true)}><Plus size={16} /> Quick add</button>
-            <Link className="btn-secondary" to="/reports"><Sparkles size={16} /> Monthly report</Link>
+            <button className="btn-primary w-full sm:w-auto" onClick={() => setQuickAdd(true)}><Plus size={16} /> Quick add</button>
+            <Link className="btn-secondary w-full sm:w-auto" to="/reports"><Sparkles size={16} /> Monthly report</Link>
           </>
         }
       />
@@ -122,19 +122,19 @@ export function Dashboard() {
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader title="Month vs previous month" subtitle="Based on recorded data only" />
-          <div className="space-y-4 px-5 py-5">
+          <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
             {[
               { label: 'Expenses', now: comparison.current.expenses, before: comparison.previous.expenses, delta: comparison.expenseDelta, inverse: true, tone: 'text-red-400' },
               { label: 'Savings', now: comparison.current.savings, before: comparison.previous.savings, delta: comparison.savingsDelta, inverse: false, tone: 'text-emerald-400' },
               { label: 'Remaining', now: comparison.current.remaining, before: comparison.previous.remaining, delta: comparison.remainingDelta, inverse: false, tone: 'text-slate-100' },
             ].map((row) => (
               <div key={row.label} className="flex items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-slate-400">{row.label}</p>
-                  <p className={`mt-0.5 text-sm font-semibold tabular-nums ${row.tone}`}>{mad(row.now)}</p>
-                  <p className="text-[11px] text-slate-600">was {mad(row.before)}</p>
+                  <p className={`mt-0.5 break-words text-sm font-semibold tabular-nums ${row.tone}`}>{mad(row.now)}</p>
+                  <p className="break-words text-[11px] text-slate-600">was {mad(row.before)}</p>
                 </div>
-                <Delta value={row.delta} inverse={row.inverse} />
+                <div className="shrink-0"><Delta value={row.delta} inverse={row.inverse} /></div>
               </div>
             ))}
           </div>
@@ -142,19 +142,19 @@ export function Dashboard() {
 
         <Card>
           <CardHeader title="Monthly budget progress" subtitle="Planned values vs actual spending" icon={<TrendingUp size={17} />} />
-          <div className="space-y-5 px-5 py-5">
+          <div className="space-y-5 px-4 py-4 sm:px-5 sm:py-5">
             <div>
-              <div className="mb-2 flex items-baseline justify-between text-xs">
-                <span className="text-slate-400">Spending · planned {mad(stats.budgetTotal)}</span>
-                <span className="font-semibold text-slate-200">{mad(stats.expenses)}</span>
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                <span className="break-words text-slate-400">Spending · planned {mad(stats.budgetTotal)}</span>
+                <span className="shrink-0 font-semibold text-slate-200">{mad(stats.expenses)}</span>
               </div>
               <ProgressBar value={budgetUsed} tone={budgetUsed > 100 ? 'red' : 'emerald'} />
               <p className="hint">{pct(budgetUsed)} used · {mad(Math.max(0, stats.budgetTotal - stats.expenses))} left</p>
             </div>
             <div>
-              <div className="mb-2 flex items-baseline justify-between text-xs">
-                <span className="text-slate-400">Savings · goal {mad(stats.savingsGoal)}</span>
-                <span className="font-semibold text-emerald-400">{mad(stats.savings)}</span>
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                <span className="break-words text-slate-400">Savings · goal {mad(stats.savingsGoal)}</span>
+                <span className="shrink-0 font-semibold text-emerald-400">{mad(stats.savings)}</span>
               </div>
               <ProgressBar value={savingsUsed} tone="emerald" />
               <p className="hint">{pct(savingsUsed)} of this month's goal</p>

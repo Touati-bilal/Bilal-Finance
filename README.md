@@ -16,8 +16,8 @@ A private, multi-device personal finance app for tracking every dirham from **De
 - **Savings** — monthly target (1,000 MAD after the PC credit phase), accumulated savings that never reset, goals and deposit history.
 - **Budget** — planned values (ChatGPT 70, Abolmo 50, Spotify 23, Mimi 150, Club/Gym 150, Bus 75, Kaffe 150, Capsole 100 = 768 MAD; savings target 1,000 MAD; expected personal money 432 MAD) compared against actual spending by category. Fully editable per month and as defaults.
 - **Reports & charts** — spending trend, category breakdown, savings growth, debt reduction, income vs expenses, budget vs actual.
-- **Gemini Financial Analyst** — on-demand report with 10 sections, score out of 100 and honest recommendations. Only sends your data when you click **Analyze**.
-- **Settings** — salary, currency (MAD), categories, default budgets, Gemini API key (local or session storage), JSON export/import, cloud sync controls and reset with typed confirmation.
+- **Groq Financial Analyst** — on-demand report with 10 sections, score out of 100 and honest recommendations. Runs on `openai/gpt-oss-120b` through a secure server route and only sends your data when you click **Analyze**.
+- **Settings** — salary, currency (MAD), categories, default budgets, Groq AI status and setup instructions, JSON export/import, cloud sync controls and reset with typed confirmation.
 
 ## Key calculation rules
 
@@ -58,7 +58,7 @@ npm test
 
 Supabase migrations live in `supabase/migrations/`. All Bilal Finance objects are prefixed `bf_` and protected by RLS:
 
-- `bf_profiles`, `bf_settings` — one row per user; the Gemini API key is never stored in the database.
+- `bf_profiles`, `bf_settings` — one row per user. The Groq API key is never stored in the database.
 - `bf_transactions` — the single financial ledger (`type = income | expense | savings | debt_payment`), with `source_id` as the stable client id.
 - `bf_months`, `bf_debts`, `bf_goals`, `bf_reports`, `bf_categories`.
 - Typed views `bf_income_records`, `bf_expense_records`, `bf_debt_repayments`, `bf_savings_contributions` read from the ledger.
@@ -73,7 +73,7 @@ Bilal Finance is an installable Progressive Web App, designed phone-first with a
 - **iPhone / Safari**: open the site, tap **Share**, then **Add to Home Screen**.
 - The home-screen icon, splash screen and standalone window all use the official Bilal Finance emerald wallet logo (`public/assets/bilal-finance-logo.png`).
 - After the first online load, the app shell, icons, styles and scripts are cached by a service worker (`public/sw.js`). Pages open offline; changes made offline are saved locally and synced when the connection returns.
-- Gemini analysis needs an internet connection.
+- Groq analysis needs an internet connection.
 
 Brand assets: the source logo is `public/assets/bilal-finance-logo.png`, with optimized variants at `public/assets/logo.png`, `public/favicon.ico`, `public/icons/icon-192.png`, `public/icons/icon-512.png` and `public/icons/icon-maskable-512.png`.
 
@@ -81,14 +81,20 @@ Brand assets: the source logo is `public/assets/bilal-finance-logo.png`, with op
 
 - **Live app**: https://bilal-finance.vercel.app
 - **Source**: https://github.com/Touati-bilal/Bilal-Finance
-- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Vercel project (Production and Preview). Production deploys are triggered from `main`.
+- **Vercel** — import the GitHub repository. Framework: Vite. Build: `npm run build`. Output: `dist`. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` and `GROQ_API_KEY` in the Vercel project (Production, Preview and Development). `GROQ_API_KEY` is server-only and is never prefixed with `VITE_`. Production deploys are triggered from `main`.
 
 ## Privacy & backups
 
 - Financial records are stored in your own Supabase account and protected by RLS; only the publishable key is shipped to the browser.
-- Your Gemini key is stored only in this browser (local or session storage). It is never written to the database or committed to Git. A frontend-only app cannot fully hide a key from someone inspecting the browser — use a restricted key and remove it when you want.
+- The Groq key is stored only in the Vercel server environment as `GROQ_API_KEY`. It is never shipped in the frontend bundle, written to browser storage, stored in Supabase, or committed to Git. The browser calls `/api/analyze`, which adds the key server-side.
 - Export a JSON backup from **Settings → Backup & recovery** regularly. If you sign in on a new device, the cloud copy is loaded; any real local records already on that device are kept as a backup you can merge from Settings.
 
-## Gemini models
+## Groq AI
 
-Bilal Finance talks only to Google's Gemini API. The default is `gemini-2.5-flash`; Settings and the Analyst page also offer `gemini-2.5-pro`, `gemini-2.5-flash-lite` and `gemini-2.0-flash`. You can enter another Gemini model ID available to your key — non-Gemini model IDs are rejected before any request is sent.
+Bilal Finance uses Groq through its OpenAI-compatible chat completions endpoint with the exact model id `openai/gpt-oss-120b`. There is no automatic model fallback: if Groq or this model fails, the Analyst page shows the error and keeps the previous report.
+
+1. Create a key at https://console.groq.com/keys.
+2. In Vercel → Project → Settings → Environment Variables, add `GROQ_API_KEY` for Production, Preview and Development.
+3. Redeploy. Settings → AI configuration shows **Configured** when the key is detected.
+
+The key is used only by `api/analyze.js` on the server. Requests are sent only when you press **Analyze**.

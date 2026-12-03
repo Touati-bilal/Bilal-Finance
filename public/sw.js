@@ -1,7 +1,7 @@
 /* Bilal Finance — offline app shell.
-   Only same-origin GET requests are cached. Gemini AI calls are cross-origin and never touched. */
+   Only same-origin GET requests are cached. AI analysis requests are POST and never cached. */
 
-const VERSION = 'bilal-finance-v3'
+const VERSION = 'bilal-finance-v4'
 const CACHE = VERSION + '-shell'
 const PRECACHE = [
   './',
@@ -40,6 +40,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  // Serverless AI route: never cache, always hit the network.
+  if (url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(

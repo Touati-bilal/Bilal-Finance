@@ -19,15 +19,15 @@ export function CardHeader({
   icon?: ReactNode
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
-      <div className="flex min-w-0 items-start gap-3">
-        {icon && <div className="mt-0.5 text-emerald-400">{icon}</div>}
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] px-4 py-3.5 sm:px-5 sm:py-4">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        {icon && <div className="mt-0.5 shrink-0 text-emerald-400">{icon}</div>}
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          <h3 className="break-words text-sm font-semibold text-slate-100">{title}</h3>
+          {subtitle && <p className="mt-0.5 break-words text-xs text-slate-500">{subtitle}</p>}
         </div>
       </div>
-      {action}
+      {action && <div className="max-w-full shrink-0">{action}</div>}
     </div>
   )
 }
@@ -44,13 +44,13 @@ export function PageHeader({
   action?: ReactNode
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+    <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+      <div className="min-w-0">
         {eyebrow && <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-400">{eyebrow}</p>}
-        <h1 className="text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">{title}</h1>
+        <h1 className="break-words text-[22px] font-bold tracking-tight text-slate-50 sm:text-3xl">{title}</h1>
         {description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">{description}</p>}
       </div>
-      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto [&>*]:max-w-full">{action}</div>}
     </div>
   )
 }
@@ -83,17 +83,17 @@ export function StatCard({
     warning: 'bg-amber-500/10 text-amber-400',
   }
   return (
-    <Card className={`card-hover p-5 ${className}`}>
+    <Card className={`card-hover p-4 sm:p-5 ${className}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">{label}</p>
-          <p className={`mt-2.5 truncate text-[26px] font-bold leading-none tracking-tight ${tones[tone]}`} title={value}>
+          <p className="break-words text-xs font-medium uppercase tracking-wider text-slate-400">{label}</p>
+          <p className={`mt-2.5 truncate text-[22px] font-bold leading-none tracking-tight sm:text-[26px] ${tones[tone]}`} title={value}>
             {value}
           </p>
         </div>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTones[tone]}`}>{icon}</div>
+        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10 ${iconTones[tone]}`}>{icon}</div>
       </div>
-      {hint && <div className="mt-3 text-xs text-slate-500">{hint}</div>}
+      {hint && <div className="mt-3 break-words text-xs text-slate-500">{hint}</div>}
     </Card>
   )
 }
@@ -131,13 +131,13 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-slate-500">
+    <div className="flex flex-col items-center justify-center px-4 py-12 text-center sm:px-6 sm:py-14">
+      <div className="mb-4 flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-slate-500">
         {icon}
       </div>
-      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+      <h3 className="break-words text-sm font-semibold text-slate-200">{title}</h3>
       <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-slate-500">{description}</p>
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-5 max-w-full">{action}</div>}
     </div>
   )
 }

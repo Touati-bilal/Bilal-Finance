@@ -52,21 +52,21 @@ export function Transactions() {
         eyebrow={`${monthLabel(selectedMonth)} ledger`}
         title="Transactions"
         description="Record every dirham in seconds. Each transaction is stored locally and feeds every calculation in the app."
-        action={<button className="btn-primary" onClick={openNew}><Plus size={16} /> Add transaction</button>}
+        action={<button className="btn-primary w-full sm:w-auto" onClick={openNew}><Plus size={16} /> Add transaction</button>}
       />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
-          <p className="text-[11px] uppercase tracking-wider text-slate-500">Expenses shown</p>
-          <p className="mt-1.5 text-xl font-bold text-red-400">{mad(totals.expenses)}</p>
+          <p className="break-words text-[11px] uppercase tracking-wider text-slate-500">Expenses shown</p>
+          <p className="mt-1.5 break-words text-lg font-bold text-red-400 sm:text-xl">{mad(totals.expenses)}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-[11px] uppercase tracking-wider text-slate-500">Savings shown</p>
-          <p className="mt-1.5 text-xl font-bold text-emerald-400">{mad(totals.savings)}</p>
+          <p className="break-words text-[11px] uppercase tracking-wider text-slate-500">Savings shown</p>
+          <p className="mt-1.5 break-words text-lg font-bold text-emerald-400 sm:text-xl">{mad(totals.savings)}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-[11px] uppercase tracking-wider text-slate-500">Debt payments shown</p>
-          <p className="mt-1.5 text-xl font-bold text-amber-300">{mad(totals.debt)}</p>
+          <p className="break-words text-[11px] uppercase tracking-wider text-slate-500">Debt payments shown</p>
+          <p className="mt-1.5 break-words text-lg font-bold text-amber-300 sm:text-xl">{mad(totals.debt)}</p>
         </Card>
       </div>
 

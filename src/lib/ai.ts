@@ -12,13 +12,13 @@ import {
   totalDebtRemaining,
 } from './finance'
 import { monthLabel } from './date'
-import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS, isGeminiModel, normalizeGeminiModelId, repairGeminiModel } from './gemini'
+import { AI_ENDPOINT, AI_MODELS, AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL } from './groq'
 
 /**
  * Re-exported for the Settings and Analyst screens so every part of the app
- * reads the same Gemini-only catalogue.
+ * reads the same provider catalogue.
  */
-export { DEFAULT_GEMINI_MODEL, GEMINI_MODELS }
+export { AI_MODELS, AI_PROVIDER, GROQ_MODEL, GROQ_MODEL_LABEL }
 
 export const AI_SECTIONS = [
   'Monthly overview',
@@ -113,59 +113,51 @@ function getMonthNotes(data: AppData, month: string) {
   }
 }
 
-export interface GeminiResult {
-  text: string
+export interface AIConfigStatus {
+  configured: boolean
+  provider: string
+  model: string
 }
 
-export async function callGemini(apiKey: string, model: string, prompt: string, signal?: AbortSignal): Promise<string> {
-  if (!apiKey.trim()) throw new Error('No Gemini API key is configured. Add one in Settings → AI.')
-  const requested = normalizeGeminiModelId(model)
-  if (requested && !isGeminiModel(requested)) {
-    throw new Error(
-      `"${model}" is not a Google Gemini model. Bilal Finance only supports Gemini models; pick one in Settings → AI.`,
-    )
+/**
+ * Reads the server-side Groq configuration. The key itself is never returned.
+ */
+export async function getAIConfigStatus(signal?: AbortSignal): Promise<AIConfigStatus> {
+  const response = await fetch(AI_ENDPOINT, { method: 'GET', headers: { Accept: 'application/json' }, signal })
+  if (!response.ok) throw new Error(`Could not read the AI configuration (HTTP ${response.status}).`)
+  const json: unknown = await response.json().catch(() => null)
+  if (!json || typeof json !== 'object') throw new Error('The AI configuration response was not valid.')
+  const value = json as Partial<AIConfigStatus>
+  return {
+    configured: value.configured === true,
+    provider: typeof value.provider === 'string' ? value.provider : AI_PROVIDER,
+    model: typeof value.model === 'string' ? value.model : GROQ_MODEL,
   }
-  const safeModel = requested || repairGeminiModel(model) || DEFAULT_GEMINI_MODEL
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`
-  const response = await fetch(url, {
+}
+
+/**
+ * Sends the prompt to our own serverless route. Groq's API key stays on the
+ * server; the browser never sees or transmits it.
+ */
+export async function callGroq(prompt: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(AI_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ prompt }),
     signal,
   })
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     const message =
-      json && typeof json === 'object' && 'error' in json && json.error && typeof json.error === 'object' && 'message' in json.error
-        ? String((json.error as { message: unknown }).message)
-        : `Request failed with HTTP ${response.status}`
-    throw new Error(describeError(message, response.status))
+      json && typeof json === 'object' && 'error' in json && typeof json.error === 'string'
+        ? json.error
+        : `Groq request failed (HTTP ${response.status}).`
+    throw new Error(message)
   }
-  const text = extractText(json)
-  if (!text) throw new Error('Gemini returned an empty response. Try again or choose another model.')
+  const text =
+    json && typeof json === 'object' && 'text' in json && typeof (json as { text: unknown }).text === 'string'
+      ? (json as { text: string }).text.trim()
+      : ''
+  if (!text) throw new Error('Groq returned an empty response. Try again.')
   return text
-}
-
-function extractText(json: unknown): string {
-  if (!json || typeof json !== 'object') return ''
-  const candidates = (json as { candidates?: unknown }).candidates
-  if (!Array.isArray(candidates)) return ''
-  return candidates
-    .map((c) => {
-      if (!c || typeof c !== 'object') return ''
-      const parts = (c as { content?: { parts?: unknown } }).content?.parts
-      if (!Array.isArray(parts)) return ''
-      return parts.map((p) => (p && typeof p === 'object' && 'text' in p ? String((p as { text: unknown }).text ?? '') : '')).join('')
-    })
-    .join('\n')
-    .trim()
-}
-
-function describeError(message: string, status: number): string {
-  const lower = message.toLowerCase()
-  if (status === 400 && lower.includes('api key')) return 'Invalid or missing API key. Check the key in Settings → AI.'
-  if (status === 403) return 'Access denied. Check that the Gemini API is enabled for your key and that the model is available to you.'
-  if (status === 404) return `Model not found. Choose another model in Settings → AI (for example ${DEFAULT_GEMINI_MODEL}).`
-  if (status === 429) return 'Rate limit reached or free quota exhausted. Wait a moment or try a different model.'
-  return message || `Gemini request failed (HTTP ${status}).`
 }
