@@ -14,7 +14,7 @@ import { useFinance } from '../context/FinanceContext'
 import type { AppData, Debt } from '../types'
 import {
   activeDebts,
-  completedDebts,
+  archivedDebts,
   debtCompletion,
   debtForecast,
   debtPaid,
@@ -79,6 +79,8 @@ function DebtCard({
         { label: 'Total paid', value: mad(paid) },
         { label: 'Remaining balance', value: mad(remaining) },
         { label: 'Completion date', value: formatDate(completedOn) },
+        { label: 'Creditor', value: debt.creditor || '—' },
+        { label: 'Start date', value: formatDate(debt.startDate) },
         { label: 'Payments recorded', value: String(payments.length) },
         { label: 'Status', value: 'Completed' },
       ]
@@ -98,6 +100,7 @@ function DebtCard({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-words text-base font-semibold text-slate-100">{debt.name}</h3>
             <Badge tone={completed ? 'positive' : 'warning'}>{completed ? 'Completed' : 'Active'}</Badge>
+            {completed && <span className="chip border-emerald-500/25 bg-emerald-500/10 !text-[10px] text-emerald-300">Archived</span>}
           </div>
           {debt.creditor && <p className="mt-1 text-xs text-slate-500">Creditor: {debt.creditor}</p>}
           {completed && (
@@ -113,7 +116,7 @@ function DebtCard({
             <button className="btn-primary" onClick={onRecordPayment}><Plus size={15} /> Record payment</button>
           )}
           <button className="btn-secondary" onClick={onEdit}><Pencil size={15} /> Edit</button>
-          <button className="btn-danger border border-red-500/20" onClick={onDelete} aria-label={`Delete ${debt.name}`}><Trash2 size={15} /></button>
+          {!completed && <button className="btn-danger border border-red-500/20" onClick={onDelete} aria-label={`Delete ${debt.name}`}><Trash2 size={15} /></button>}
         </div>
       </div>
 
@@ -186,7 +189,7 @@ export function Debts() {
   const [openHistory, setOpenHistory] = useState<Record<string, boolean>>({})
 
   const active = activeDebts(data)
-  const completed = completedDebts(data)
+  const completed = archivedDebts(data)
   const left = totalDebtRemaining(data)
   const paidAll = totalDebtPaid(data)
   const thisMonth = getMonthStats(data, selectedMonth).debtPayments
@@ -226,7 +229,7 @@ export function Debts() {
       <PageHeader
         eyebrow="Credits & repayment"
         title="Debts & Credits"
-        description="Track every debt with its own balance and payment history. A debt moves to Completed automatically when recorded payments reach its original amount."
+        description="Track every debt with its own balance and payment history. A fully paid debt is completed and archived automatically, leaving the Active list."
         action={<button className="btn-primary w-full sm:w-auto" onClick={() => openForm()}><Plus size={16} /> Add debt</button>}
       />
 
@@ -234,7 +237,7 @@ export function Debts() {
         <StatCard label="Total debt remaining" value={mad(left)} icon={<CreditCard size={20} />} tone="warning" hint={`${active.length} active debt${active.length === 1 ? '' : 's'}`} />
         <StatCard label="Total paid (all time)" value={mad(paidAll)} icon={<TrendingDown size={20} />} tone="positive" hint="From recorded payments" />
         <StatCard label="Paid this month" value={mad(thisMonth)} icon={<Landmark size={20} />} hint="Never counted as expenses" />
-        <StatCard label="Tracked debts" value={String(data.debts.length)} icon={<CreditCard size={20} />} hint={`${completed.length} completed`} />
+        <StatCard label="Tracked debts" value={String(data.debts.length)} icon={<CreditCard size={20} />} hint={`${completed.length} archived / completed`} />
       </div>
 
       <div className="mt-6 space-y-6">
@@ -260,7 +263,7 @@ export function Debts() {
                   <EmptyState
                     icon={<CheckCircle2 size={24} />}
                     title="No active debts"
-                    description="Every tracked debt has been fully paid. Completed debts and their payment history are kept below."
+                    description="Every tracked debt has been fully paid. Archived / completed debts and their payment history are kept below."
                     action={<button className="btn-primary" onClick={() => openForm()}><Plus size={15} /> Add debt</button>}
                   />
                 </Card>
@@ -285,15 +288,16 @@ export function Debts() {
 
             <section aria-labelledby="completed-debts-heading">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 id="completed-debts-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
-                  <CheckCircle2 size={15} className="text-emerald-400" />
-                  Completed Debts <span className="text-slate-600">{completed.length}</span>
+                <h2 id="completed-debts-heading" className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
+                  <CheckCircle2 size={15} className="shrink-0 text-emerald-400" />
+                  <span className="min-w-0 break-words">Archived / Completed Debts</span>
+                  <span className="text-slate-600">{completed.length}</span>
                 </h2>
               </div>
               {completed.length === 0 ? (
                 <Card>
                   <p className="px-5 py-6 text-center text-xs text-slate-500">
-                    No completed debts yet. When confirmed payments reach a debt’s original amount, it moves here automatically.
+                    No archived debts yet. When confirmed payments reach a debt’s original amount, it is completed, archived and moved here automatically.
                   </p>
                 </Card>
               ) : (
@@ -336,7 +340,7 @@ export function Debts() {
           <Field label="Expected end date"><input className="input" type="date" value={draft.expectedEndDate} onChange={(e) => setDraft({ ...draft, expectedEndDate: e.target.value })} /></Field>
           <Field label="Notes" className="sm:col-span-2"><textarea className="input min-h-[80px] resize-y" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} placeholder="Plan, conditions, anything important…" /></Field>
         </div>
-        <p className="hint">Status is automatic: total confirmed payments ≥ starting balance marks the debt Completed. Deleting a payment or raising the balance restores it to Active.</p>
+        <p className="hint">Status is automatic: total confirmed payments ≥ starting balance marks the debt Completed and archives it. Deleting a payment or raising the balance restores it to Active.</p>
         <p className="hint">Remaining balance = starting balance − recorded payments. Edit the starting balance to recalibrate after an off-app adjustment.</p>
         <div className="mt-6 flex justify-end gap-2">
           <button className="btn-secondary" onClick={() => setFormOpen(false)}>Cancel</button>

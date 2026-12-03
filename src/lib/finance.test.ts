@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest'
 import type { AppData, Debt, Transaction } from '../types'
 import {
   activeDebts,
+  archivedDebts,
   budgetVsActual,
   completedDebts,
   debtCompletion,
   debtForecast,
+  debtPaymentsFor,
   debtProgress,
   debtRemaining,
   getMonthStats,
+  isDebtArchived,
   isValidBackup,
   monthComparison,
   reconcileDebtStatuses,
@@ -235,6 +238,47 @@ describe('automatic debt completion', () => {
     data = reconcileDebtStatuses(data)
     expect(data.debts[0].status).toBe('active')
     expect(debtRemaining(data, data.debts[0])).toBe(500)
+  })
+
+  it('never archives a partially paid debt', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 999, '2027-01-05'))
+
+    data = reconcileDebtStatuses(data)
+    expect(isDebtArchived(data.debts[0])).toBe(false)
+    expect(archivedDebts(data)).toHaveLength(0)
+    expect(debtRemaining(data, data.debts[0])).toBe(1)
+    expect(data.debts[0].completedAt ?? '').toBe('')
+  })
+
+  it('archives a fully paid debt with a zero balance and keeps its history', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 400, '2027-01-05'))
+    data = tx(data, payment('debt_a', 600, '2027-02-10'))
+
+    data = reconcileDebtStatuses(data)
+    const archived = archivedDebts(data)[0]
+    expect(archived.id).toBe('debt_a')
+    expect(isDebtArchived(archived)).toBe(true)
+    expect(archived.status).toBe('completed')
+    expect(archived.completedAt).toBe('2027-02-10')
+    expect(debtRemaining(data, archived)).toBe(0)
+    expect(debtPaymentsFor(data, archived.id)).toHaveLength(2)
+    expect(data.debts).toHaveLength(2)
+  })
+
+  it('restores an archived debt to the active list when a payment is removed', () => {
+    let data = twoDebts()
+    data = tx(data, payment('debt_a', 1000, '2027-01-05'))
+    data = reconcileDebtStatuses(data)
+    expect(archivedDebts(data).map((d) => d.id)).toEqual(['debt_a'])
+
+    data = { ...data, transactions: [] }
+    data = reconcileDebtStatuses(data)
+    expect(archivedDebts(data)).toHaveLength(0)
+    expect(activeDebts(data).map((d) => d.id)).toEqual(['debt_a', 'debt_b'])
+    expect(data.debts[0].status).toBe('active')
+    expect(data.debts[0].completedAt ?? '').toBe('')
   })
 })
 

@@ -177,12 +177,27 @@ export function reconcileDebtStatuses(data: AppData): AppData {
   return changed ? { ...data, debts } : data
 }
 
+/**
+ * A debt is archived exactly when its confirmed payments reached the original
+ * amount. The archived state is the persisted `completed` status plus its
+ * completion date, so it survives refreshes and syncs with Supabase without a
+ * duplicate flag that could disagree with the ledger.
+ */
+export function isDebtArchived(debt: Debt): boolean {
+  return debt.status === 'completed'
+}
+
 export function activeDebts(data: AppData): Debt[] {
-  return data.debts.filter((debt) => debt.status === 'active')
+  return data.debts.filter((debt) => !isDebtArchived(debt))
 }
 
 export function completedDebts(data: AppData): Debt[] {
-  return data.debts.filter((debt) => debt.status === 'completed')
+  return data.debts.filter(isDebtArchived)
+}
+
+/** Alias used by the Archived / Completed Debts section. */
+export function archivedDebts(data: AppData): Debt[] {
+  return completedDebts(data)
 }
 
 export function totalDebtRemaining(data: AppData): number {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Debt } from '../types'
+import { isDebtArchived } from './finance'
 import { debtToRow, rowToDebt } from './cloudSchema'
 
 function completedDebt(): Debt {
@@ -32,5 +33,6 @@ describe('debt cloud mapping', () => {
     const debt = rowToDebt(row)
     expect(debt.status).toBe('completed')
     expect(debt.completedAt).toBe('2027-02-10')
+    expect(isDebtArchived(debt)).toBe(true)
   })
 })

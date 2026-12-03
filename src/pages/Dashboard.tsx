@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useFinance } from '../context/FinanceContext'
 import {
+  activeDebts,
   getMonthStats,
   monthComparison,
   totalAccumulatedSavings,
@@ -83,7 +84,7 @@ export function Dashboard() {
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Total saved (all time)" value={mad(accumulated)} icon={<PiggyBank size={20} />} tone="positive" hint="Never resets each month" />
-        <StatCard label="Total debt remaining" value={mad(debtLeft)} icon={<CreditCard size={20} />} tone="warning" hint={`${data.debts.filter((d) => d.status === 'active').length} active debt(s)`} />
+        <StatCard label="Total debt remaining" value={mad(debtLeft)} icon={<CreditCard size={20} />} tone="warning" hint={`${activeDebts(data).length} active debt(s)`} />
         <StatCard label="Debt paid this month" value={mad(stats.debtPayments)} icon={<CreditCard size={20} />} hint="Tracked separately from expenses" />
         <StatCard label="Planned leftover" value={mad(stats.plannedRemaining)} icon={<Sparkles size={20} />} hint="Salary − planned budget − savings target" />
       </div>

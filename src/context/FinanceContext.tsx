@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppData, Debt, MonthRecord, SavingsGoal, Settings, Transaction } from '../types'
 import { defaultMonthKey } from '../lib/date'
-import { emptyMonthRecord, reconcileDebtStatuses } from '../lib/finance'
+import { emptyMonthRecord, isDebtArchived, reconcileDebtStatuses } from '../lib/finance'
 import {
   getLocalOwner,
   hasPreCloudBackup,
@@ -620,12 +620,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         })),
       updateDebt: (id, patch) =>
         mutate((current) => ({ ...current, debts: current.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
-      deleteDebt: (id) =>
-        mutate((current) => ({
+      deleteDebt: (id) => {
+        const current = pendingTargetRef.current ?? dataRef.current
+        const debt = current.debts.find((d) => d.id === id)
+        if (debt && isDebtArchived(debt)) {
+          notify('Archived debts cannot be deleted. Remove a payment to restore it to Active first.', 'error')
+          return Promise.resolve(false)
+        }
+        return mutate((current) => ({
           ...current,
           debts: current.debts.filter((d) => d.id !== id),
           transactions: current.transactions.map((t) => (t.debtId === id ? { ...t, debtId: undefined } : t)),
-        })),
+        }))
+      },
       addGoal: (goal) =>
         mutate((current) => ({
           ...current,
