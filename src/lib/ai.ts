@@ -226,19 +226,6 @@ export async function clearGroqKey(): Promise<AIConfigStatus> {
   return parseConfig(json)
 }
 
-/** Clears the browser-session key on sign-out; never blocks sign-out. */
-export async function clearGroqSessionKey(): Promise<void> {
-  try {
-    await fetch(AI_KEY_ENDPOINT, {
-      method: 'DELETE',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    /* Sign-out must continue even if the key cookie cannot be cleared. */
-  }
-}
-
 /**
  * Sends the prompt to our own serverless route. Groq's API key stays in the
  * HttpOnly cookie or server environment; frontend JavaScript never reads it.

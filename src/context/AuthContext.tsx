@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
-import { clearGroqSessionKey } from '../lib/ai'
+import { clearGroqSessionKey } from '../lib/groqSession'
 import { supabase } from '../lib/supabase'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
